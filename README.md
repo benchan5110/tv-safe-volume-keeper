@@ -46,11 +46,10 @@ Android 的「安全音量」（把最大音量夾在 60%、每次開機彈一�
 | 國內 AOSP 衍生（小米、海信、康佳、創維、TCL 國內版等） | 支援；`pm grant` 被拒時用 Plan B |
 | Android 5.0 – 14（API 21–34） | 支援 |
 | Samsung Tizen TV | **另版移植**：`platforms/tizen`（`.wgt`，可真正鎖音量） |
-| LG webOS TV | **另版移植**：`platforms/webos`（App 內只能 ±1）、`platforms/webos-ssap`（外部 SSAP，可真正鎖音量） |
 | HarmonyOS NEXT / 鴻蒙原生 | **另版移植**：`platforms/harmony`（`.hap`，第三方只能控制應用自身音量） |
 
-> 自研 TV OS 與 HarmonyOS NEXT 都不是 Android，**APK 一定裝不上**，必須各自打包成
-> `.wgt` / `.ipk` / `.hap`。移植細節與平台能力對照見 [`platforms/PORTING.md`](platforms/PORTING.md)。
+> Tizen 與 HarmonyOS NEXT 都不是 Android，**APK 一定裝不上**，必須各自打包成
+> `.wgt` / `.hap`。移植細節與平台能力對照見 [`platforms/PORTING.md`](platforms/PORTING.md)。
 
 ### 跨 ROM 兼容策略
 
@@ -90,25 +89,19 @@ App 內按「停用並還原」（三鍵刪除，回出廠值），再解除安�
 adb shell settings delete global audio_safe_csd_next_warning
 ```
 
-## 其他平台（Tizen / webOS / HarmonyOS NEXT）
+## 其他平台（Tizen / HarmonyOS NEXT）
 
-三個平台都**不是 Android**，APK 裝不上；而且「安全音量三項設定」只存在於 AOSP，
+兩個平台都**不是 Android**，APK 裝不上；而且「安全音量三項設定」只存在於 AOSP，
 所以移植的是**功能**（音量上限 / 預設音量還原），不是設定鍵。
 
 | 平台 | 目錄 | 能鎖系統音量？ | 開機自啟 | 打包 |
 |---|---|---|---|---|
 | Samsung Tizen TV | `platforms/tizen` | ✓（`tizen.tvaudiocontrol` 0–100） | ✗ 需 partner 證書 | `tizen package -t wgt` |
-| LG webOS TV（App） | `platforms/webos` | ✗ 只有 `volumeUp` / `volumeDown` / `setMuted` | ✗ | `ares-package` |
-| LG webOS TV（外部） | `platforms/webos-ssap` | ✓（SSAP `getVolume` / `setVolume`） | 靠常開主機 | Node 腳本 |
 | HarmonyOS NEXT | `platforms/harmony` | ✗ `setVolume` 為系統接口 | ✗ | DevEco + AGC 簽名 |
 
 ```bash
 # Tizen
 cd platforms/tizen && tizen package -t wgt -s <profile>
-# webOS（App）
-cd platforms/webos && ares-package .
-# webOS（外部守衛，真正有效）
-cd platforms/webos-ssap && npm install && node guard.js --host 192.168.1.50 --cap 30
 ```
 
 完整說明、限制與簽名步驟：[`platforms/PORTING.md`](platforms/PORTING.md)。
@@ -129,7 +122,7 @@ cd platforms/webos-ssap && npm install && node guard.js --host 192.168.1.50 --ca
 | `TIZEN_AUTHOR_P12_BASE64` | 作者證書 `author.p12` 的 base64（`base64 -w0 author.p12`） |
 | `TIZEN_AUTHOR_P12_PASSWORD` | 該 p12 的密碼 |
 
-> webOS 與 HarmonyOS NEXT 不做 CI：前者要 LG 簽名 profile，後者要華為 AGC 證書 + DevEco，
+> Tizen 與 HarmonyOS NEXT 不做 CI：前者已在 Actions 上打包（見下），後者要華為 AGC 證書 + DevEco，
 > 在公開 runner 上無法可靠完成，維持本機打包。
 
 已驗證的產物：[`tizen-v1.0.0`](https://github.com/benchan5110/tv-safe-volume-keeper/releases/tag/tizen-v1.0.0)
@@ -164,7 +157,7 @@ ANDROID_HOME=/path/to/sdk bash scripts/build.sh
 
 | 版本 | 重點 |
 |---|---|
-| v3.1 | 修 9 項會令電視卡頓／ANR／守護失效的隱患（主執行緒讀寫設定、開機廣播直接寫入、排程被 ROM 清掉後永久失效、暫停原因誤報、還原靜默失敗等）；新增 Tizen `.wgt` 版（真正鎖音量）、webOS `.ipk` 版 + SSAP 外部守衛、HarmonyOS NEXT ArkTS 參考實作與平台能力對照文件 |
+| v3.1 | 修 9 項會令電視卡頓／ANR／守護失效的隱患（主執行緒讀寫設定、開機廣播直接寫入、排程被 ROM 清掉後永久失效、暫停原因誤報、還原靜默失敗等）；新增 Tizen `.wgt` 版（真正鎖音量）、HarmonyOS NEXT ArkTS 參考實作與平台能力對照文件 |
 | v3.0 | 跨 ROM 兼容層（核心鍵 / 加固鍵分離）、Plan A + Plan B 雙授權路徑、三語界面、機型資訊列 |
 | v2.2 | 修 `csd` 寫入失敗造成「假故障自動暫停」、修 1080p 電視底部被切走（~790dp → ~420dp）、還原改為三鍵刪除 |
 | v2.1 | 修自動暫停狀態睇唔到原因、重裝後守護靜默失效、主執行緒寫設定、JobScheduler fallback、DPAD 焦點 |
