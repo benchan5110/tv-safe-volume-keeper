@@ -124,8 +124,12 @@ jobs:
           '
 
           # tizen 把 .wgt 放進 .buildResult，檔名取自 config.xml 的 <name>（"Volume Guard"）
-          SRC=$(ls "$BUILD_DIR"/*.wgt ./*.wgt 2>/dev/null | head -n1)
-          if [ -z "${SRC:-}" ]; then
+          # 注意：runner 的外層 shell 帶 -e，glob 不匹配會直接中止，所以用 for 逐個判斷
+          SRC=""
+          for f in "$BUILD_DIR"/*.wgt ./*.wgt; do
+            if [ -f "$f" ]; then SRC="$f"; break; fi
+          done
+          if [ -z "$SRC" ]; then
             echo "::error::未產出 .wgt"
             tail -120 tizen-studio-data/cli/logs/cli.log 2>/dev/null || true
             exit 1
