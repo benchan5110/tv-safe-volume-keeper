@@ -109,20 +109,28 @@ jobs:
 
       - name: Sign and package (single keyring session)
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p dist
           # tizen 用 keyring 加密 profile 內的密碼；security-profiles add 與 package
           # 必須在同一個已解鎖的 keyring session 內，否則會報 "Invaild password"。
           export CERT_PATH CERT_PASS PROFILE_NAME BUILD_DIR APP_DIR
           dbus-run-session -- bash -c '
-            set -euo pipefail
+            set -uo pipefail
             eval "$(printf "%s" "$CERT_PASS" | gnome-keyring-daemon --unlock --components=secrets)"
-            tizen security-profiles add -n "$PROFILE_NAME" -a "$CERT_PATH" -p "$CERT_PASS"
+            tizen security-profiles add -n "$PROFILE_NAME" -a "$CERT_PATH" -p "$CERT_PASS" || exit 1
             tizen security-profiles list
             timeout 900 tizen package -t wgt -s "$PROFILE_NAME" -- "$BUILD_DIR"
+            echo "package exit: $?"
           '
-          SRC=$(ls ./*.wgt 2>/dev/null | head -n1)
-          [ -n "$SRC" ] || { echo "::error::未產出 .wgt"; tail -120 tizen-studio-data/cli/logs/cli.log 2>/dev/null || true; exit 1; }
+
+          # tizen 把 .wgt 放進 .buildResult，檔名取自 config.xml 的 <name>（"Volume Guard"）
+          SRC=$(ls "$BUILD_DIR"/*.wgt ./*.wgt 2>/dev/null | head -n1)
+          if [ -z "${SRC:-}" ]; then
+            echo "::error::未產出 .wgt"
+            tail -120 tizen-studio-data/cli/logs/cli.log 2>/dev/null || true
+            exit 1
+          fi
+          echo "產出：$SRC"
           mv "$SRC" "dist/${WGT_NAME}"
           ls -l "dist/${WGT_NAME}"
           echo "--- 簽名與內容 ---"
