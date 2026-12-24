@@ -83,7 +83,7 @@ jobs:
             echo "::warning::未設定 TIZEN_AUTHOR_P12_BASE64，改用即棄自簽證書；只適合開發模式電視／模擬器測試，不能上架"
             # tizen certificate 沒有輸出路徑參數，固定寫到 <tizen-studio-data>/keystore/author/
             ( cd "$RUNNER_TEMP/cert" && timeout 300 tizen certificate \
-                -a VolumeGuardCI -p tizen123 -f author.p12 \
+                -a VolumeGuardCI -p tizen123 -f author \
                 -c HK -o Chank -n VolumeGuard -e ci@example.com )
             CERT="${TIZEN_HOME}-data/keystore/author/author.p12"
             [ -f "$CERT" ] || CERT=$(find "${TIZEN_HOME}-data" -name author.p12 -print -quit)
