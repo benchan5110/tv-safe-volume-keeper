@@ -1,4 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">音量守衛</string>
+    <string name="app_name">Volume Guard</string>
+    <string name="title">Volume Guard</string>
+    <string name="version">v3.0</string>
+    <string name="subtitle">Keeps the three Android safe-volume settings and restores them after reboot. No background service, no polling.</string>
+
+    <string name="perm_ok">Permission: WRITE_SECURE_SETTINGS granted [OK]</string>
+    <string name="perm_missing">Permission: not granted [X] - run the adb script once</string>
+
+    <string name="status_no_perm">Status: no permission, guard idle</string>
+    <string name="status_paused">Status: auto-paused after %1$d failed attempts</string>
+    <string name="status_off">Status: guard off (factory defaults)</string>
+    <string name="status_on">Status: guarding, settings active</string>
+    <string name="status_pending">Status: guarding, settings pending</string>
+    <string name="status_busy">Status: working...</string>
+
+    <string name="last_ok">Last OK: %1$s</string>
+
+    <string name="btn_apply">Apply now</string>
+    <string name="btn_restore">Disable and restore</string>
+    <string name="btn_recheck">Re-check</string>
+    <string name="btn_script">Copy adb script</string>
+
+    <string name="toast_copied">Copied adb script</string>
+    <string name="toast_applied">Guard enabled</string>
+    <string name="toast_restored">Disabled; the three keys were deleted</string>
+    <string name="toast_need_perm">Not granted yet - run the adb script first</string>
+    <string name="toast_core_on">Core setting is active</string>
+    <string name="toast_core_off">Core setting is not active</string>
+
+    <string name="fail_apply">Apply failed: %1$s</string>
+    <string name="fail_restore">Restore failed: %1$s</string>
+
+    <string name="err_no_perm">no WRITE_SECURE_SETTINGS</string>
+    <string name="err_write">write rejected (%1$s)</string>
+    <string name="err_mismatch">this ROM reverts the value (%1$s)</string>
+    <string name="err_unknown">ROM restriction</string>
+
+    <string name="soft_state">Note: state stays %1$s - this ROM uses another range. The warning is already off via enabled=0.</string>
+    <string name="soft_csd">Note: csd write rejected - optional key, main function unaffected.</string>
+
+    <string name="key_missing">(not set)</string>
+    <string name="key_expect">"  &lt;- should be %1$s"</string>
+    <string name="key_decimal">"  &lt;- invalid decimal, will fix to %1$s"</string>
+
+    <string name="device">%1$s - Android %2$s (API %3$d)</string>
+
+    <string name="hint_no_perm">On a PC, run the copied adb script once, then press Re-check.\nIf plan A (pm grant) is rejected by this ROM, use plan B (settings put).</string>
+    <string name="hint_paused">Guard paused itself after repeated write failures.\nReason: %1$s\nPress Apply now to retry.</string>
+    <string name="hint_normal">Checks on boot, after app update, and every 6 hours; writes only when a value was reverted.\nSome TVs need one reboot before the warning really stops.\nTo remove: Disable and restore, then uninstall.</string>
 </resources>

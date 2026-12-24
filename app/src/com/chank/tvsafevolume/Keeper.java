@@ -6,9 +6,18 @@ import android.content.pm.PackageManager;
 import android.provider.Settings;
 
 /**
- * Reads / writes the three Android "safe volume" global settings.
- * Writing them requires WRITE_SECURE_SETTINGS, which must be granted once over adb:
- *   adb shell pm grant com.chank.tvsafevolume android.permission.WRITE_SECURE_SETTINGS
+ * 讀寫 Android「安全音量」三項 global 設定。
+ *
+ * 跨 ROM 兼容策略（AOSP / Google TV / TCL / 創維 / 小米 / 海信 / 康佳 等）：
+ *
+ *  1) 核心判定只看 safe_media_volume_enabled == 0。
+ *     這一項在所有 AOSP 衍生 ROM 都存在，且直接決定「會不會夾音量 / 彈警告」。
+ *  2) audio_safe_volume_state 只做 best-effort。
+ *     部分 ROM 的取值區間是 0..2、部分 1..3，寫 3 會被改回；
+ *     這種情況記為 soft error（UI 顯示提示），但唔算失敗、唔會觸發自動暫停。
+ *  3) audio_safe_csd_next_warning 亦係 best-effort。
+ *     必須用 putLong 寫合法整數 —— 舊版寫 "999999.0" 小數，會被 getLong() 解析失敗。
+ *  4) 寫入後一定回讀驗證：被 ROM 改回就報 ERR_MISMATCH，唔會假裝成功。
  */
 public final class Keeper {
 
@@ -18,14 +27,52 @@ public final class Keeper {
     public static final String K_ENABLED = "safe_media_volume_enabled";
     public static final String K_CSD = "audio_safe_csd_next_warning";
 
-    public static final String V_STATE = "3";
-    public static final String V_ENABLED = "0";
-    public static final String V_CSD = "999999.0";
+    public static final int V_STATE = 3;
+    public static final int V_ENABLED = 0;
+    public static final long V_CSD = 4102444800L;
+
+    public static final int ERR_NONE = 0;
+    public static final int ERR_NO_PERM = 1;
+    public static final int ERR_WRITE = 2;
+    public static final int ERR_MISMATCH = 3;
+
+    public static final int SOFT_NONE = 0;
+    public static final int SOFT_STATE = 1;
+    public static final int SOFT_CSD = 2;
+
+    /** UI 用：每個 key 的狀態 */
+    public static final int KEY_OK = 0;
+    public static final int KEY_MISSING = 1;
+    public static final int KEY_DIFF = 2;
+
+    private static volatile int errCode = ERR_NONE;
+    private static volatile String errDetail = "";
+    private static volatile int softCode = SOFT_NONE;
+    private static volatile String softDetail = "";
 
     private Keeper() {
     }
 
+    public static int errCode() {
+        return errCode;
+    }
+
+    public static String errDetail() {
+        return errDetail == null ? "" : errDetail;
+    }
+
+    public static int softCode() {
+        return softCode;
+    }
+
+    public static String softDetail() {
+        return softDetail == null ? "" : softDetail;
+    }
+
     public static boolean hasPermission(Context c) {
+        if (c == null) {
+            return false;
+        }
         try {
             return c.checkCallingOrSelfPermission(PERM) == PackageManager.PERMISSION_GRANTED;
         } catch (Throwable t) {
@@ -33,33 +80,28 @@ public final class Keeper {
         }
     }
 
-    public static boolean apply(Context c) {
-        if (!hasPermission(c)) {
-            return false;
-        }
-        ContentResolver r = c.getContentResolver();
+    private static Integer getIntOrNull(ContentResolver r, String key) {
         try {
-            Settings.Global.putString(r, K_STATE, V_STATE);
-            Settings.Global.putString(r, K_ENABLED, V_ENABLED);
-            Settings.Global.putString(r, K_CSD, V_CSD);
-            return isApplied(c);
+            String v = Settings.Global.getString(r, key);
+            if (v == null) {
+                return null;
+            }
+            return Integer.valueOf(v.trim());
         } catch (Throwable t) {
-            return false;
+            return null;
         }
     }
 
-    public static boolean restore(Context c) {
-        if (!hasPermission(c)) {
-            return false;
-        }
-        ContentResolver r = c.getContentResolver();
+    private static int getInt(ContentResolver r, String key, int def) {
+        Integer v = getIntOrNull(r, key);
+        return v == null ? def : v.intValue();
+    }
+
+    private static long getLong(ContentResolver r, String key, long def) {
         try {
-            Settings.Global.putString(r, K_STATE, "0");
-            Settings.Global.putString(r, K_ENABLED, "1");
-            r.delete(Settings.Global.getUriFor(K_CSD), null, null);
-            return true;
+            return Settings.Global.getLong(r, key, def);
         } catch (Throwable t) {
-            return false;
+            return def;
         }
     }
 
@@ -72,9 +114,133 @@ public final class Keeper {
         }
     }
 
+    /** 核心判定：只有 enabled==0 才算真正關掉了安全音量 */
     public static boolean isApplied(Context c) {
-        return V_STATE.equals(get(c, K_STATE))
-                && V_ENABLED.equals(get(c, K_ENABLED))
-                && V_CSD.equals(get(c, K_CSD));
+        if (c == null) {
+            return false;
+        }
+        return getInt(c.getContentResolver(), K_ENABLED, 1) == V_ENABLED;
+    }
+
+    /** 三項都達標（用於顯示，非守護判斷依據） */
+    public static boolean isFullyApplied(Context c) {
+        if (c == null) {
+            return false;
+        }
+        ContentResolver r = c.getContentResolver();
+        return getInt(r, K_ENABLED, 1) == V_ENABLED
+                && getInt(r, K_STATE, -1) == V_STATE
+                && getLong(r, K_CSD, -1L) == V_CSD;
+    }
+
+    /** 單個 key 對照期望值的狀態 */
+    public static int keyState(Context c, String key) {
+        String v = get(c, key);
+        if (v == null || v.length() == 0) {
+            return KEY_MISSING;
+        }
+        String expect;
+        if (K_ENABLED.equals(key)) {
+            expect = String.valueOf(V_ENABLED);
+        } else if (K_STATE.equals(key)) {
+            expect = String.valueOf(V_STATE);
+        } else {
+            expect = String.valueOf(V_CSD);
+        }
+        return v.trim().equals(expect) ? KEY_OK : KEY_DIFF;
+    }
+
+    /**
+     * 寫入。核心鍵失敗 → false；輔助鍵失敗 → true + soft error。
+     */
+    public static boolean apply(Context c) {
+        if (!hasPermission(c)) {
+            errCode = ERR_NO_PERM;
+            errDetail = "";
+            return false;
+        }
+        ContentResolver r = c.getContentResolver();
+
+        // ---- 核心鍵：enabled = 0 ----
+        try {
+            if (getInt(r, K_ENABLED, 1) != V_ENABLED) {
+                Settings.Global.putInt(r, K_ENABLED, V_ENABLED);
+            }
+        } catch (Throwable t) {
+            errCode = ERR_WRITE;
+            errDetail = t.getClass().getSimpleName();
+            return false;
+        }
+        int after = getInt(r, K_ENABLED, 1);
+        if (after != V_ENABLED) {
+            errCode = ERR_MISMATCH;
+            errDetail = K_ENABLED + "=" + after;
+            return false;
+        }
+        errCode = ERR_NONE;
+        errDetail = "";
+        softCode = SOFT_NONE;
+        softDetail = "";
+
+        // ---- 輔助鍵 1：state（值域各 ROM 不同，寫唔到唔算失敗）----
+        try {
+            if (getInt(r, K_STATE, -1) != V_STATE) {
+                Settings.Global.putInt(r, K_STATE, V_STATE);
+            }
+            int s = getInt(r, K_STATE, -1);
+            if (s != V_STATE) {
+                softCode = SOFT_STATE;
+                softDetail = String.valueOf(s);
+            }
+        } catch (Throwable t) {
+            softCode = SOFT_STATE;
+            softDetail = t.getClass().getSimpleName();
+        }
+
+        // ---- 輔助鍵 2：csd（必須 long）----
+        ensureCsd(c);
+        return true;
+    }
+
+    /** csd 屬可選加固；用 putLong 寫合法整數，順便修好舊版留下的 "999999.0"。 */
+    public static void ensureCsd(Context c) {
+        if (c == null || !hasPermission(c)) {
+            return;
+        }
+        ContentResolver r = c.getContentResolver();
+        try {
+            if (getLong(r, K_CSD, -1L) != V_CSD) {
+                Settings.Global.putLong(r, K_CSD, V_CSD);
+            }
+        } catch (Throwable t) {
+            if (softCode == SOFT_NONE) {
+                softCode = SOFT_CSD;
+                softDetail = t.getClass().getSimpleName();
+            }
+        }
+    }
+
+    /** 還原成出廠預設：三鍵全部刪除，交由系統用出廠值。 */
+    public static boolean restore(Context c) {
+        if (!hasPermission(c)) {
+            errCode = ERR_NO_PERM;
+            errDetail = "";
+            return false;
+        }
+        ContentResolver r = c.getContentResolver();
+        try {
+            r.delete(Settings.Global.getUriFor(K_ENABLED), null, null);
+            r.delete(Settings.Global.getUriFor(K_STATE), null, null);
+            r.delete(Settings.Global.getUriFor(K_CSD), null, null);
+            errCode = ERR_NONE;
+            errDetail = "";
+            softCode = SOFT_NONE;
+            softDetail = "";
+            return true;
+        } catch (Throwable t) {
+            errCode = ERR_WRITE;
+            errDetail = t.getClass().getSimpleName();
+            return false;
+        }
     }
 }

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">音量守卫</string>
+    <string name="title">音量守卫</string>
+    <string name="version">v3.0</string>
+    <string name="subtitle">维持安卓安全音量三项设置，重启或待机后自动补回。无后台服务、不定时轮询。</string>
+
+    <string name="perm_ok">权限：已获得 WRITE_SECURE_SETTINGS [OK]</string>
+    <string name="perm_missing">权限：未获得 [X] - 需执行一次 adb 脚本</string>
+
+    <string name="status_no_perm">状态：未授权，守护未启动</string>
+    <string name="status_paused">状态：连续 %1$d 次失败，已自动暂停</string>
+    <string name="status_off">状态：守护已关闭（当前为出厂默认）</string>
+    <string name="status_on">状态：守护中，设置已生效</string>
+    <string name="status_pending">状态：守护中，设置待补回</string>
+    <string name="status_busy">状态：处理中...</string>
+
+    <string name="last_ok">上次成功：%1$s</string>
+
+    <string name="btn_apply">立即套用</string>
+    <string name="btn_restore">停用并还原</string>
+    <string name="btn_recheck">重新检查</string>
+    <string name="btn_script">复制 adb 脚本</string>
+
+    <string name="toast_copied">已复制 adb 脚本</string>
+    <string name="toast_applied">已启用守护</string>
+    <string name="toast_restored">已停用，三项设置已删除</string>
+    <string name="toast_need_perm">尚未授权，请先执行 adb 脚本</string>
+    <string name="toast_core_on">核心设置已生效</string>
+    <string name="toast_core_off">核心设置未生效</string>
+
+    <string name="fail_apply">套用失败：%1$s</string>
+    <string name="fail_restore">还原失败：%1$s</string>
+
+    <string name="err_no_perm">未取得 WRITE_SECURE_SETTINGS</string>
+    <string name="err_write">写入被拒绝（%1$s）</string>
+    <string name="err_mismatch">写入后被系统改回（%1$s）</string>
+    <string name="err_unknown">系统限制</string>
+
+    <string name="soft_state">提示：state 保持为 %1$s，本机取值区间不同。音量提示已通过 enabled=0 关闭。</string>
+    <string name="soft_csd">提示：csd 写入被拒，该项为可选加固，不影响主要功能。</string>
+
+    <string name="key_missing">(未设置)</string>
+    <string name="key_expect">"  &lt;- 应为 %1$s"</string>
+    <string name="key_decimal">"  &lt;- 非法小数，将修正为 %1$s"</string>
+
+    <string name="device">%1$s - Android %2$s (API %3$d)</string>
+
+    <string name="hint_no_perm">在电脑上执行已复制的 adb 脚本一次，再回来按「重新检查」。\n若方案 A（pm grant）被本机系统拒绝，请用方案 B（settings put）。</string>
+    <string name="hint_paused">连续写入失败，已自动停手以免拖慢电视。\n原因：%1$s\n可按「立即套用」再试一次。</string>
+    <string name="hint_normal">开机、应用更新后、每 6 小时自动检查，仅当值被改走才补回。\n部分机型写入后需重启一次才真正停止音量提示。\n要移除：先按「停用并还原」，再卸载本应用。</string>
+</resources>
