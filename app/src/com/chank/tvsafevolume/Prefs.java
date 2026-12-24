@@ -6,8 +6,10 @@ import android.content.SharedPreferences;
 /**
  * 守護狀態持久化。
  *
- * v2.1 改動：把「啟用 / 自動暫停 / 未初始化 / 上次成功時間」分開記錄，
- * 因為 v2.0 用 enabled=false 表示「自動暫停」時，UI 分唔清「用戶自己停用」同「失敗自動停用」。
+ * v2.1：把「啟用 / 自動暫停 / 未初始化 / 上次成功時間」分開記錄。
+ * v3.1：連「暫停原因」一齊記低。之前 UI 讀 Keeper 的當前錯誤碼，
+ *       但該錯誤碼會被下一次調用重置成 ERR_NONE，於是自動暫停後重整畫面
+ *       會顯示「系統限制」——明明是寫入被拒，卻報成未知原因。
  */
 public final class Prefs {
 
@@ -17,6 +19,9 @@ public final class Prefs {
     private static final String K_FAIL = "failCount";
     private static final String K_INIT = "inited";
     private static final String K_LAST_OK = "lastOk";
+    private static final String K_PAUSE_CODE = "pauseErrCode";
+    private static final String K_PAUSE_DETAIL = "pauseErrDetail";
+    private static final String K_LAST_SCHEDULE = "lastSchedule";
 
     private Prefs() {
     }
@@ -108,6 +113,50 @@ public final class Prefs {
     public static void setLastOk(Context c, long v) {
         try {
             sp(c).edit().putLong(K_LAST_OK, v).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 暫停原因：錯誤碼（對應 Keeper.ERR_*） */
+    public static void setPauseReason(Context c, int code, String detail) {
+        try {
+            sp(c).edit()
+                    .putInt(K_PAUSE_CODE, code)
+                    .putString(K_PAUSE_DETAIL, detail == null ? "" : detail)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static int pauseReasonCode(Context c) {
+        try {
+            return sp(c).getInt(K_PAUSE_CODE, Keeper.ERR_NONE);
+        } catch (Throwable t) {
+            return Keeper.ERR_NONE;
+        }
+    }
+
+    public static String pauseReasonDetail(Context c) {
+        try {
+            String s = sp(c).getString(K_PAUSE_DETAIL, "");
+            return s == null ? "" : s;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** 上次排程時間，用於 API 21–23 判斷「排程可能已被 ROM 清掉」 */
+    public static long lastSchedule(Context c) {
+        try {
+            return sp(c).getLong(K_LAST_SCHEDULE, 0L);
+        } catch (Throwable t) {
+            return 0L;
+        }
+    }
+
+    public static void setLastSchedule(Context c, long v) {
+        try {
+            sp(c).edit().putLong(K_LAST_SCHEDULE, v).apply();
         } catch (Throwable ignored) {
         }
     }

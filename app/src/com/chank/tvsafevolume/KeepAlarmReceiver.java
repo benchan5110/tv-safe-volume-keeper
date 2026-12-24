@@ -7,20 +7,32 @@ import android.content.Intent;
 /**
  * fallback 用：單次鬧鐘響完，補一次檢查，再排下一次（自我續期）。
  * 只有 JobScheduler 不可用的機型才會走到這裡。
+ *
+ * v3.1：同時處理「開機後延遲補回」那一發鬧鐘（extra boot=true），
+ * 該次唔會再排週期鬧鐘（週期由 Scheduler.schedule 負責，避免兩套排程打架）。
  */
 public class KeepAlarmReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        final boolean boot = intent != null && intent.getBooleanExtra(Scheduler.EXTRA_BOOT, false);
         final PendingResult pr = goAsync();
         final Context app = context.getApplicationContext();
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    Guard.run(app);
-                    if (Prefs.isEnabled(app) && !Prefs.isPaused(app)) {
+                    if (!Prefs.isInited(app)) {
+                        Guard.adoptIfAlreadyApplied(app);
+                    }
+                    boolean active = Prefs.isEnabled(app) && !Prefs.isPaused(app);
+                    if (active) {
+                        Guard.run(app);
+                    }
+                    if (!boot && active) {
                         Scheduler.schedule(app);
+                    } else if (!boot && !active) {
+                        Scheduler.cancel(app);
                     }
                 } catch (Throwable ignored) {
                 } finally {
@@ -32,7 +44,7 @@ public class KeepAlarmReceiver extends BroadcastReceiver {
                     }
                 }
             }
-        }, "guard-alarm");
+        }, boot ? "guard-boot-alarm" : "guard-alarm");
         t.setDaemon(true);
         t.start();
     }

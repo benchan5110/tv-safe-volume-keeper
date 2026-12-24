@@ -164,12 +164,29 @@ ANDROID_HOME=/path/to/sdk bash scripts/build.sh
 
 | 版本 | 重點 |
 |---|---|
-| v3.1 | 新增 Tizen `.wgt` 版（真正鎖音量）、webOS `.ipk` 版 + SSAP 外部守衛、HarmonyOS NEXT ArkTS 參考實作與平台能力對照文件 |
+| v3.1 | 修 9 項會令電視卡頓／ANR／守護失效的隱患（主執行緒讀寫設定、開機廣播直接寫入、排程被 ROM 清掉後永久失效、暫停原因誤報、還原靜默失敗等）；新增 Tizen `.wgt` 版（真正鎖音量）、webOS `.ipk` 版 + SSAP 外部守衛、HarmonyOS NEXT ArkTS 參考實作與平台能力對照文件 |
 | v3.0 | 跨 ROM 兼容層（核心鍵 / 加固鍵分離）、Plan A + Plan B 雙授權路徑、三語界面、機型資訊列 |
 | v2.2 | 修 `csd` 寫入失敗造成「假故障自動暫停」、修 1080p 電視底部被切走（~790dp → ~420dp）、還原改為三鍵刪除 |
 | v2.1 | 修自動暫停狀態睇唔到原因、重裝後守護靜默失效、主執行緒寫設定、JobScheduler fallback、DPAD 焦點 |
 | v2.0 | 修 `putString("999999.0")` 造成的 `NumberFormatException` 崩潰循環、15 分鐘無限重寫、開機廣播 ANR |
 | v1.0 | 初版 |
+
+<details>
+<summary>v3.1 修掉的 9 項（點擊展開）</summary>
+
+| # | 問題 | 後果 | 修法 |
+|---|---|---|---|
+| 1 | `MainActivity` 在主執行緒做 6~9 次 `Settings.Global` 讀取（含 `refresh()` 內再讀 3 次） | 低端電視盒開 App／返回前台卡頓，甚至 ANR | 改為背景執行緒讀一次快照，`runOnUiThread` 純文字渲染，並用 token 丟棄過期結果 |
+| 2 | `BootReceiver` 在開機廣播內直接寫系統設定 | 開機時 SettingsProvider／AudioService 未就緒會阻塞，`goAsync` 約 10 秒預算用完即被殺，寫入可能做一半 | 廣播只排一個 45 秒後的一次性 job，等系統穩定才 adopt + 補寫 |
+| 3 | 國產 ROM 的清理／省電會 cancel job，periodic job 被 cancel 後不會自己回來 | 守護開機後跑一次就永久失效 | 新增 `Scheduler.ensure()`：開 App、每次檢查後自檢排程是否存在，缺就重排（API 24+ 用 `getPendingJob`，21–23 用上次排程時間） |
+| 4 | 自動暫停後 UI 讀 `Keeper.errCode()`，而該值已被下次調用重置為 `ERR_NONE` | 明明寫入被拒，卻顯示「系統限制」 | 暫停時把錯誤碼／明細寫入 `Prefs`，UI 改讀 Prefs |
+| 5 | `restore()` 只用 `ContentResolver.delete()` | 部分 ROM 拋 `SecurityException` 或靜默無效 → 按了還原但安全音量仍被關掉 | delete 失敗則 `putString(key, null)`，最後回讀驗證 `enabled != 0` |
+| 6 | `ensureCsd()` 寫完不回讀 | 寫不進去也當成功 | 加回讀，不符即記 soft error（不觸發自動暫停） |
+| 7 | `finishBusy()` 只檢查 `isFinishing()` | Activity 已銷毀仍操作 View | 加 `isDestroyed()` 檢查（含 `applyBtn.post` 與刷新回呼） |
+| 8 | `versionCode=5` 不變 | 無法覆蓋升級 | 升 `versionCode=6` / `versionName="3.1"`，五個語系 `version` 同步改 `v3.1` |
+| 9 | `BootReceiver` 用同一個 60 秒去重變數 | `BOOT_COMPLETED` 會把 `MY_PACKAGE_REPLACED` 吞掉，App 更新後 job 被清卻不補 | 按 action 分開去重 |
+
+</details>
 
 <details>
 <summary>v1.0 的具體 bug（點擊展開）</summary>

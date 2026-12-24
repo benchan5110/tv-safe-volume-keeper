@@ -18,6 +18,11 @@ import android.provider.Settings;
  *  3) audio_safe_csd_next_warning 亦係 best-effort。
  *     必須用 putLong 寫合法整數 —— 舊版寫 "999999.0" 小數，會被 getLong() 解析失敗。
  *  4) 寫入後一定回讀驗證：被 ROM 改回就報 ERR_MISMATCH，唔會假裝成功。
+ *
+ * v3.1 修正：
+ *  - ensureCsd() 加上回讀驗證（原本寫完唔理，寫唔入都當成功）。
+ *  - restore() 對「delete 被拒 / 靜默無效」加 fallback（改寫 null）與回讀驗證，
+ *    唔會再出現「按了還原但實際仍然關住安全音量」。
  */
 public final class Keeper {
 
@@ -217,10 +222,27 @@ public final class Keeper {
                 softCode = SOFT_CSD;
                 softDetail = t.getClass().getSimpleName();
             }
+            return;
+        }
+        // v3.1：回讀驗證，寫唔入（ROM 改回 / 拒絕）就記為 soft error，唔會靜默失敗
+        long after = getLong(r, K_CSD, -1L);
+        if (after != V_CSD) {
+            if (softCode == SOFT_NONE) {
+                softCode = SOFT_CSD;
+                softDetail = String.valueOf(after);
+            }
+        } else if (softCode == SOFT_CSD) {
+            softCode = SOFT_NONE;
+            softDetail = "";
         }
     }
 
-    /** 還原成出廠預設：三鍵全部刪除，交由系統用出廠值。 */
+    /**
+     * 還原成出廠預設：三鍵全部刪除，交由系統用出廠值。
+     *
+     * v3.1：部分 ROM 對 ContentResolver.delete 直接拋 SecurityException 或靜默無效，
+     * 所以 delete 之後再寫 null（SettingsProvider 視 null 為刪除），最後回讀驗證。
+     */
     public static boolean restore(Context c) {
         if (!hasPermission(c)) {
             errCode = ERR_NO_PERM;
@@ -228,19 +250,50 @@ public final class Keeper {
             return false;
         }
         ContentResolver r = c.getContentResolver();
-        try {
-            r.delete(Settings.Global.getUriFor(K_ENABLED), null, null);
-            r.delete(Settings.Global.getUriFor(K_STATE), null, null);
-            r.delete(Settings.Global.getUriFor(K_CSD), null, null);
-            errCode = ERR_NONE;
-            errDetail = "";
-            softCode = SOFT_NONE;
-            softDetail = "";
-            return true;
-        } catch (Throwable t) {
-            errCode = ERR_WRITE;
-            errDetail = t.getClass().getSimpleName();
+        errCode = ERR_NONE;
+        errDetail = "";
+        softCode = SOFT_NONE;
+        softDetail = "";
+
+        String[] keys = new String[]{K_ENABLED, K_STATE, K_CSD};
+        boolean writeFailed = false;
+        String failedKey = "";
+
+        for (String key : keys) {
+            boolean gone = false;
+            try {
+                int n = r.delete(Settings.Global.getUriFor(key), null, null);
+                gone = n > 0;
+            } catch (Throwable ignored) {
+                gone = false;
+            }
+            if (!gone) {
+                try {
+                    Settings.Global.putString(r, key, null);
+                    gone = true;
+                } catch (Throwable t) {
+                    writeFailed = true;
+                    failedKey = key;
+                }
+            }
+            if (!gone) {
+                writeFailed = true;
+                failedKey = key;
+            }
+        }
+
+        // 回讀驗證：核心鍵絶對不能仍然是 0，否則等於「假裝還原」
+        int after = getInt(r, K_ENABLED, 1);
+        if (after == V_ENABLED) {
+            errCode = ERR_MISMATCH;
+            errDetail = K_ENABLED + "=" + after;
             return false;
         }
+        if (writeFailed) {
+            errCode = ERR_WRITE;
+            errDetail = "delete:" + failedKey;
+            return false;
+        }
+        return true;
     }
 }

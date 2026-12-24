@@ -9,7 +9,7 @@ import android.content.Context;
  *  - 守護未啟用 / 已暫停 → 完全唔動作；
  *  - 冇權限 → 直接返回，唔會無意義重試；
  *  - 核心二鍵已經正確 → 唔重寫，只補一次輔助 csd；
- *  - 連續失敗 3 次 → 自動暫停並記低原因。
+ *  - 連續失敗 3 次 → 自動暫停並記低原因（v3.1 寫入 Prefs，UI 讀得到）。
  */
 public final class Guard {
 
@@ -37,14 +37,23 @@ public final class Guard {
                     Keeper.ensureCsd(c); // 輔助值，失敗唔算故障
                 }
                 return true;
-            }            boolean ok = Keeper.apply(c);
+            }
+
+            boolean ok = Keeper.apply(c);
             if (ok) {
                 Prefs.resetFail(c);
                 Prefs.setPaused(c, false);
                 Prefs.setLastOk(c, System.currentTimeMillis());
-            } else if (Prefs.bumpFail(c) >= MAX_FAIL) {
-                Prefs.setPaused(c, true);
-                Prefs.setEnabled(c, false);
+            } else {
+                // v3.1：暫停前先把真實原因寫入 Prefs —— Keeper 的錯誤碼會被下一次
+                // 調用重置成 ERR_NONE，UI 讀它就會誤報「系統限制」。
+                Prefs.setPauseReason(c, Keeper.errCode(), Keeper.errDetail());
+                if (Prefs.bumpFail(c) >= MAX_FAIL) {
+                    Prefs.setPaused(c, true);
+                    Prefs.setEnabled(c, false);
+                    // 暫停後唔再需要叫醒系統，取消排程避免無意義的 6 小時 wakeup
+                    Scheduler.cancel(c);
+                }
             }
             return ok;
         } catch (Throwable t) {
@@ -62,9 +71,12 @@ public final class Guard {
             Prefs.setEnabled(c, true);
             Prefs.setPaused(c, false);
             Prefs.resetFail(c);
+            Prefs.setPauseReason(c, Keeper.ERR_NONE, "");
             Prefs.setLastOk(c, System.currentTimeMillis());
             Prefs.setInited(c);
             Scheduler.schedule(c);
+        } else {
+            Prefs.setPauseReason(c, Keeper.errCode(), Keeper.errDetail());
         }
         return ok;
     }
@@ -77,6 +89,7 @@ public final class Guard {
         Prefs.setEnabled(c, false);
         Prefs.setPaused(c, false);
         Prefs.resetFail(c);
+        Prefs.setPauseReason(c, Keeper.ERR_NONE, "");
         Scheduler.cancel(c);
         return Keeper.restore(c);
     }
@@ -88,22 +101,30 @@ public final class Guard {
      *
      * 注意：冇權限時唔會標記 inited，否則之後用戶用 adb 授權完再開機，
      * 會因為 inited 已 true 而永遠唔會自動接管。
+     *
+     * v3.1：唔再由主執行緒呼叫（Settings 讀取 + 排程都會阻塞 UI）。
      */
     public static boolean adoptIfAlreadyApplied(Context c) {
         if (c == null || Prefs.isInited(c)) {
             return false;
         }
-        if (!Keeper.hasPermission(c)) {
+        try {
+            if (!Keeper.hasPermission(c)) {
+                return false;
+            }
+            Prefs.setInited(c);
+            if (!Keeper.isApplied(c)) {
+                return false;
+            }
+            Prefs.setEnabled(c, true);
+            Prefs.setPaused(c, false);
+            Prefs.resetFail(c);
+            Prefs.setPauseReason(c, Keeper.ERR_NONE, "");
+            Prefs.setLastOk(c, System.currentTimeMillis());
+            Scheduler.schedule(c);
+            return true;
+        } catch (Throwable t) {
             return false;
         }
-        Prefs.setInited(c);
-        if (!Keeper.isApplied(c)) {
-            return false;
-        }
-        Prefs.setEnabled(c, true);
-        Prefs.setPaused(c, false);
-        Prefs.setLastOk(c, System.currentTimeMillis());
-        Scheduler.schedule(c);
-        return true;
     }
 }

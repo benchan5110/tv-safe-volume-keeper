@@ -22,6 +22,16 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
+/**
+ * v3.1 重點：**介面唔再直接讀系統設定**。
+ *
+ * 舊版 onCreate / onResume 會在主執行緒做 3~6 次 Settings.Global 讀取，
+ * 再加 refresh() 內 line() 的另外 3 次（低端電視盒上每次都是一次 binder 往返），
+ * 開 App 或由背景返回就會明顯卡頓，甚至 ANR —— 這正是「電視卡死」的來源之一。
+ *
+ * 現在改成：背景執行緒讀一次快照 → runOnUiThread 純文字渲染。
+ * 另外補上 isDestroyed() 檢查，以及暫停原因改讀 Prefs（唔再讀會被重置的 Keeper 錯誤碼）。
+ */
 public class MainActivity extends Activity {
 
     /** 兩種方案都寫齊，因為國內部分 ROM 會拒絕 pm grant，但 settings put 仍然可行。 */
@@ -46,23 +56,42 @@ public class MainActivity extends Activity {
     private Button scriptBtn;
 
     private volatile boolean busy = false;
-    private boolean lastApplied = false;
+    private volatile boolean lastApplied = false;
     private boolean compact = false;
+
+    /** 每次刷新遞增，舊的回呼結果直接丟棄，避免快速切換時畫面跳字 */
+    private volatile int token = 0;
+
+    /** 背景讀回來的唯讀快照：全部欄位只在背景執行緒寫、在 UI 執行緒讀 */
+    private static final class Snapshot {
+        boolean perm;
+        boolean applied;
+        boolean enabled;
+        boolean paused;
+        int fail;
+        int softCode;
+        int pauseCode;
+        String softDetail = "";
+        String pauseDetail = "";
+        long lastOk;
+        String vEnabled = "";
+        String vState = "";
+        String vCsd = "";
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         compact = getResources().getConfiguration().screenHeightDp < 620;
-        try {
-            Guard.adoptIfAlreadyApplied(this);
-        } catch (Throwable ignored) {
-        }
         setContentView(buildUi());
         refresh();
         if (applyBtn != null) {
             applyBtn.post(new Runnable() {
                 @Override
                 public void run() {
+                    if (isFinishing() || isDestroyedCompat()) {
+                        return;
+                    }
                     applyBtn.requestFocus();
                 }
             });
@@ -74,6 +103,14 @@ public class MainActivity extends Activity {
         super.onResume();
         if (!busy) {
             refresh();
+        }
+    }
+
+    private boolean isDestroyedCompat() {
+        try {
+            return Build.VERSION.SDK_INT >= 17 && isDestroyed();
+        } catch (Throwable t) {
+            return false;
         }
     }
 
@@ -229,18 +266,20 @@ public class MainActivity extends Activity {
             return;
         }
         startBusy();
+        final Context app = getApplicationContext();
         new Thread(new Runnable() {
             @Override
             public void run() {
                 boolean ok;
                 try {
-                    Prefs.setPaused(MainActivity.this, false);
-                    ok = Guard.enable(MainActivity.this);
+                    Prefs.setPaused(app, false);
+                    ok = Guard.enable(app);
                 } catch (Throwable t) {
                     ok = false;
                 }
                 finishBusy(ok ? getString(R.string.toast_applied)
-                        : getString(R.string.fail_apply, errText()));
+                        : getString(R.string.fail_apply, errTextFor(Prefs.pauseReasonCode(app),
+                        Prefs.pauseReasonDetail(app))));
             }
         }, "apply").start();
     }
@@ -254,12 +293,13 @@ public class MainActivity extends Activity {
             return;
         }
         startBusy();
+        final Context app = getApplicationContext();
         new Thread(new Runnable() {
             @Override
             public void run() {
                 boolean ok;
                 try {
-                    ok = Guard.disable(MainActivity.this);
+                    ok = Guard.disable(app);
                 } catch (Throwable t) {
                     ok = false;
                 }
@@ -281,7 +321,7 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 busy = false;
-                if (isFinishing()) {
+                if (isFinishing() || isDestroyedCompat()) {
                     return;
                 }
                 setButtonsEnabled(true);
@@ -301,18 +341,21 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 把 Keeper 的錯誤碼轉成本地化文字 */
+    /** 把 Keeper 錯誤碼轉成本地化文字 */
     private String errText() {
-        int code = Keeper.errCode();
-        String detail = Keeper.errDetail();
+        return errTextFor(Keeper.errCode(), Keeper.errDetail());
+    }
+
+    private String errTextFor(int code, String detail) {
+        String d = detail == null ? "" : detail;
         if (code == Keeper.ERR_NO_PERM) {
             return getString(R.string.err_no_perm);
         }
         if (code == Keeper.ERR_WRITE) {
-            return getString(R.string.err_write, detail);
+            return getString(R.string.err_write, d);
         }
         if (code == Keeper.ERR_MISMATCH) {
-            return getString(R.string.err_mismatch, detail);
+            return getString(R.string.err_mismatch, d);
         }
         return getString(R.string.err_unknown);
     }
@@ -329,29 +372,85 @@ public class MainActivity extends Activity {
         return m;
     }
 
+    /**
+     * 觸發一次背景刷新。所有 Settings 讀取、第一次接管、排程自檢都在這裡的 worker 做。
+     */
     private void refresh() {
-        boolean perm = Keeper.hasPermission(this);
-        permView.setText(perm ? R.string.perm_ok : R.string.perm_missing);
-        permView.setTextColor(Color.parseColor(perm ? "#6BE39B" : "#FF8A80"));
+        final int my = ++token;
+        final Context app = getApplicationContext();
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Snapshot s = snapshot(app);
+                final Snapshot fs = s;
+                final int fmy = my;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (fmy != token || isFinishing() || isDestroyedCompat()) {
+                            return;
+                        }
+                        render(fs);
+                    }
+                });
+            }
+        }, "refresh");
+        t.setDaemon(true);
+        t.start();
+    }
 
-        boolean applied = Keeper.isApplied(this);
-        lastApplied = applied;
-        boolean on = Prefs.isEnabled(this);
-        boolean paused = Prefs.isPaused(this);
-        int fail = Prefs.failCount(this);
+    /** 背景執行緒：讀系統設定 + 補做初始化 + 排程自檢，唔會阻塞 UI */
+    private Snapshot snapshot(Context c) {
+        Snapshot s = new Snapshot();
+        try {
+            try {
+                Guard.adoptIfAlreadyApplied(c);
+            } catch (Throwable ignored) {
+            }
+            s.perm = Keeper.hasPermission(c);
+            s.applied = Keeper.isApplied(c);
+            s.enabled = Prefs.isEnabled(c);
+            s.paused = Prefs.isPaused(c);
+            s.fail = Prefs.failCount(c);
+            s.lastOk = Prefs.lastOk(c);
+            s.softCode = Keeper.softCode();
+            s.softDetail = Keeper.softDetail();
+            s.pauseCode = Prefs.pauseReasonCode(c);
+            s.pauseDetail = Prefs.pauseReasonDetail(c);
+            s.vEnabled = Keeper.get(c, Keeper.K_ENABLED);
+            s.vState = Keeper.get(c, Keeper.K_STATE);
+            s.vCsd = Keeper.get(c, Keeper.K_CSD);
+
+            // 國內 ROM 的清理 / 省電會 cancel 掉 job，被 cancel 之後唔會自己返嚟
+            if (s.enabled && !s.paused && s.perm) {
+                try {
+                    Scheduler.ensure(c);
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return s;
+    }
+
+    private void render(Snapshot s) {
+        permView.setText(s.perm ? R.string.perm_ok : R.string.perm_missing);
+        permView.setTextColor(Color.parseColor(s.perm ? "#6BE39B" : "#FF8A80"));
+
+        lastApplied = s.applied;
 
         String st;
         String color;
-        if (!perm) {
+        if (!s.perm) {
             st = getString(R.string.status_no_perm);
             color = "#FF8A80";
-        } else if (paused) {
-            st = getString(R.string.status_paused, fail);
+        } else if (s.paused) {
+            st = getString(R.string.status_paused, s.fail);
             color = "#FF9F43";
-        } else if (!on) {
+        } else if (!s.enabled) {
             st = getString(R.string.status_off);
             color = "#FFD166";
-        } else if (applied) {
+        } else if (s.applied) {
             st = getString(R.string.status_on);
             color = "#6BE39B";
         } else {
@@ -362,27 +461,29 @@ public class MainActivity extends Activity {
         statusView.setTextColor(Color.parseColor(color));
 
         StringBuilder v = new StringBuilder();
-        v.append(line(Keeper.K_ENABLED, String.valueOf(Keeper.V_ENABLED)));
-        v.append("\n").append(line(Keeper.K_STATE, String.valueOf(Keeper.V_STATE)));
-        v.append("\n").append(line(Keeper.K_CSD, String.valueOf(Keeper.V_CSD)));
+        v.append(line(Keeper.K_ENABLED, s.vEnabled, String.valueOf(Keeper.V_ENABLED)));
+        v.append("\n").append(line(Keeper.K_STATE, s.vState, String.valueOf(Keeper.V_STATE)));
+        v.append("\n").append(line(Keeper.K_CSD, s.vCsd, String.valueOf(Keeper.V_CSD)));
 
-        long lastOk = Prefs.lastOk(this);
-        if (lastOk > 0) {
+        if (s.lastOk > 0) {
             v.append("\n").append(getString(R.string.last_ok,
-                    new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(new Date(lastOk))));
+                    new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+                            .format(new Date(s.lastOk))));
         }
         valuesView.setText(v.toString());
 
         StringBuilder hint = new StringBuilder();
-        if (!perm) {
+        if (!s.perm) {
             hint.append(getString(R.string.hint_no_perm));
         } else {
-            if (paused) {
-                hint.append(getString(R.string.hint_paused, errText())).append("\n");
+            if (s.paused) {
+                // v3.1：讀 Prefs 記住的真實原因，唔再讀會被重置的 Keeper.errCode()
+                hint.append(getString(R.string.hint_paused, errTextFor(s.pauseCode, s.pauseDetail)))
+                        .append("\n");
             }
-            if (Keeper.softCode() == Keeper.SOFT_STATE) {
-                hint.append(getString(R.string.soft_state, Keeper.softDetail())).append("\n");
-            } else if (Keeper.softCode() == Keeper.SOFT_CSD) {
+            if (s.softCode == Keeper.SOFT_STATE) {
+                hint.append(getString(R.string.soft_state, s.softDetail)).append("\n");
+            } else if (s.softCode == Keeper.SOFT_CSD) {
                 hint.append(getString(R.string.soft_csd)).append("\n");
             }
             hint.append(getString(R.string.hint_normal));
@@ -390,12 +491,12 @@ public class MainActivity extends Activity {
         hintView.setText(hint.toString());
     }
 
-    /** 單行顯示 key + 值 + 狀態標記，避免在低解像度電視上換行 */
-    private String line(String key, String expect) {
-        String value = Keeper.get(this, key);
+    /** 單行顯示 key + 值 + 狀態標記，避免在低解像度電視上換行（值已由背景讀好） */
+    private String line(String key, String rawValue, String expect) {
+        String value = rawValue == null ? "" : rawValue;
         StringBuilder sb = new StringBuilder();
         sb.append(key).append(" = ");
-        if (value == null || value.length() == 0) {
+        if (value.length() == 0) {
             sb.append(getString(R.string.key_missing));
             return sb.toString();
         }
