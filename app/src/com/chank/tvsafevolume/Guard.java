@@ -40,6 +40,20 @@ public final class Guard {
                 return true;
             }
 
+            if (!Keeper.isApplied(c)) {
+                // v3.5：寫之前先確認本機真係有呢個功能。三鍵全無 = 系統冇載入，
+                // 寫入只會建立死值，回讀成功但實際冇效果（假成功）。
+                // 呢個情況直接標記並停排程，唔再叫醒電視。
+                int cap = Keeper.probe(c);
+                if (cap == Keeper.CAP_ABSENT && !Prefs.isForced(c)) {
+                    markUnsupported(c);
+                    return false;
+                }
+                if (cap != Keeper.CAP_ABSENT) {
+                    Prefs.setUnsupported(c, false);
+                }
+            }
+
             boolean ok = Keeper.apply(c);
             if (ok) {
                 Prefs.resetFail(c);
@@ -62,12 +76,32 @@ public final class Guard {
     }
 
     /** 用戶按「立即套用」 */
-    public static synchronized boolean enable(Context c) {
+    public static boolean enable(Context c) {
+        return enable(c, false);
+    }
+
+    /**
+     * v3.5：加入 force。
+     *
+     * force=false：本機三鍵全無就拒絕套用並停排程（避免假成功 + 無意義喚醒）。
+     * force=true ：用戶明知本機可能冇呢個功能，仍要寫入（少數 ROM 會延後建立 key）。
+     */
+    public static synchronized boolean enable(Context c, boolean force) {
         if (c == null || !Keeper.hasPermission(c)) {
+            return false;
+        }
+        if (force) {
+            Prefs.setForced(c, true);
+        }
+        int cap = Keeper.probe(c);
+        if (cap == Keeper.CAP_ABSENT && !force) {
+            Keeper.setError(Keeper.ERR_UNSUPPORTED, "");
+            markUnsupported(c);
             return false;
         }
         boolean ok = Keeper.apply(c);
         if (ok) {
+            Prefs.setUnsupported(c, false);
             Prefs.setEnabled(c, true);
             Prefs.setPaused(c, false);
             Prefs.resetFail(c);
@@ -79,6 +113,22 @@ public final class Guard {
             Prefs.setPauseReason(c, Keeper.errCode(), Keeper.errDetail());
         }
         return ok;
+    }
+
+    /**
+     * v3.5：本機冇實作安全音量 → 停止一切動作。
+     *
+     * 這樣做同時解決低階機（1 GB RAM 的 Google TV）兩個問題：
+     *  1. 唔會再無意義地寫死 key（避免「假成功」誤導用戶）；
+     *  2. 排程全部取消，唔會每 6 小時 + 每日叫醒電視。
+     */
+    private static void markUnsupported(Context c) {
+        Prefs.setUnsupported(c, true);
+        Prefs.setEnabled(c, false);
+        Prefs.setPaused(c, false);
+        Prefs.resetFail(c);
+        Prefs.setPauseReason(c, Keeper.ERR_UNSUPPORTED, "");
+        Scheduler.cancel(c);
     }
 
     /**
@@ -95,6 +145,8 @@ public final class Guard {
         Prefs.setPaused(c, false);
         Prefs.resetFail(c);
         Prefs.setPauseReason(c, Keeper.ERR_NONE, "");
+        // v3.5：還原等於回到「未表態」，清掉強制標記，下次由探測結果重新決定
+        Prefs.setForced(c, false);
         Scheduler.cancel(c);
         return Keeper.restore(c);
     }
@@ -119,6 +171,10 @@ public final class Guard {
             }
             Prefs.setInited(c);
             if (!Keeper.isApplied(c)) {
+                // v3.5：首次啟動就發現本機冇呢個功能 → 即刻標記，唔會排任何 job
+                if (Keeper.probe(c) == Keeper.CAP_ABSENT) {
+                    markUnsupported(c);
+                }
                 return false;
             }
             Prefs.setEnabled(c, true);

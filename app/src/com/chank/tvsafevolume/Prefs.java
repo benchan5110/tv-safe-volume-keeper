@@ -23,6 +23,10 @@ public final class Prefs {
     private static final String K_PAUSE_CODE = "pauseErrCode";
     private static final String K_PAUSE_DETAIL = "pauseErrDetail";
     private static final String K_LAST_SCHEDULE = "lastSchedule";
+    /** v3.5：本機冇實作安全音量（三鍵全無）。記住它，避免每次開 App 再探測再嘗試寫死 key */
+    private static final String K_UNSUPPORTED = "unsupported";
+    /** v3.5：用戶明知風險仍按「強制套用」，之後唔再由程式自動判定為不支援 */
+    private static final String K_FORCED = "forced";
 
     private Prefs() {
     }
@@ -151,7 +155,8 @@ public final class Prefs {
         }
     }
 
-    /** 暫停原因：錯誤碼（對應 Keeper.ERR_*） */    public static void setPauseReason(Context c, int code, String detail) {
+    /** 暫停原因：錯誤碼（對應 Keeper.ERR_*） */
+    public static void setPauseReason(Context c, int code, String detail) {
         try {
             sp(c).edit()
                     .putInt(K_PAUSE_CODE, code)
@@ -190,6 +195,38 @@ public final class Prefs {
     public static void setLastSchedule(Context c, long v) {
         try {
             sp(c).edit().putLong(K_LAST_SCHEDULE, v).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** v3.5：本機冇實作安全音量 */
+    public static boolean isUnsupported(Context c) {
+        try {
+            return sp(c).getBoolean(K_UNSUPPORTED, false);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static void setUnsupported(Context c, boolean v) {
+        try {
+            sp(c).edit().putBoolean(K_UNSUPPORTED, v).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** v3.5：用戶要求強制套用（明知本機可能無此功能） */
+    public static boolean isForced(Context c) {
+        try {
+            return sp(c).getBoolean(K_FORCED, false);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static void setForced(Context c, boolean v) {
+        try {
+            sp(c).edit().putBoolean(K_FORCED, v).apply();
         } catch (Throwable ignored) {
         }
     }

@@ -54,6 +54,9 @@ public class MainActivity extends Activity {
     private Button stopBtn;
     private Button recheckBtn;
     private Button scriptBtn;
+    /** v3.5：只有「本機未實作」時才顯示，讓用戶可以選擇照樣強制寫入 */
+    private Button forceBtn;
+    private LinearLayout forceRow;
 
     private volatile boolean busy = false;
     private boolean compact = false;
@@ -82,6 +85,10 @@ public class MainActivity extends Activity {
         boolean jobPending;
         boolean wdPending;
         boolean periodicAlarm;
+        /** v3.5 */
+        boolean unsupported;
+        boolean forced;
+        int cap;
         String vEnabled = "";
         String vState = "";
         String vCsd = "";
@@ -241,6 +248,23 @@ public class MainActivity extends Activity {
         row2.addView(scriptBtn, lpWeight());
         root.addView(row2, lpMatchWrap());
 
+        // v3.5：只在「本機未實作安全音量」時出現，避免正常用戶誤按
+        forceBtn = makeButton(getString(R.string.btn_force), R.drawable.btn_neutral);
+        forceBtn.setId(View.generateViewId());
+        forceBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                doApply(true);
+            }
+        });
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        row3.setPadding(0, dp(sz(10, 7)), 0, 0);
+        row3.addView(forceBtn, lpWeight());
+        row3.setVisibility(View.GONE);
+        root.addView(row3, lpMatchWrap());
+        forceRow = row3;
+
         linkFocus();
 
         hintView = new TextView(this);
@@ -270,9 +294,22 @@ public class MainActivity extends Activity {
         stopBtn.setNextFocusDownId(scriptBtn.getId());
         recheckBtn.setNextFocusUpId(applyBtn.getId());
         scriptBtn.setNextFocusUpId(stopBtn.getId());
+
+        if (forceBtn != null) {
+            // 只在可見時才有意義；GONE 的 View 會被焦點搜尋跳過，唔會卡住
+            forceBtn.setNextFocusUpId(recheckBtn.getId());
+        }
     }
 
     private void doApply() {
+        doApply(false);
+    }
+
+    /**
+     * v3.5：force=true 表示用戶明知本機可能冇實作，仍要寫入。
+     * 正常路徑（force=false）會先探測，冇功能就唔寫，改為顯示「未實作」。
+     */
+    private void doApply(final boolean force) {
         if (busy) {
             return;
         }
@@ -290,7 +327,7 @@ public class MainActivity extends Activity {
                     // v3.3：唔再預先清 paused。舊版在失敗時會靜靜丟掉「已自動暫停」狀態，
                     // 令畫面由「連續 N 次失敗」變成普通「已關閉」，用戶唔知發生咩事。
                     // 現在只在 Guard.enable 真正成功時才由它清 paused。
-                    ok = Guard.enable(app);
+                    ok = Guard.enable(app, force);
                 } catch (Throwable t) {
                     ok = false;
                 }
@@ -351,7 +388,7 @@ public class MainActivity extends Activity {
     }
 
     private void setButtonsEnabled(boolean on) {
-        Button[] all = new Button[]{applyBtn, stopBtn, recheckBtn, scriptBtn};
+        Button[] all = new Button[]{applyBtn, stopBtn, recheckBtn, scriptBtn, forceBtn};
         for (Button b : all) {
             if (b != null) {
                 b.setEnabled(on);
@@ -375,6 +412,9 @@ public class MainActivity extends Activity {
         }
         if (code == Keeper.ERR_MISMATCH) {
             return getString(R.string.err_mismatch, d);
+        }
+        if (code == Keeper.ERR_UNSUPPORTED) {
+            return getString(R.string.err_unsupported);
         }
         return getString(R.string.err_unknown);
     }
@@ -447,6 +487,16 @@ public class MainActivity extends Activity {
             s.vState = Keeper.get(c, Keeper.K_STATE);
             s.vCsd = Keeper.get(c, Keeper.K_CSD);
 
+            // v3.5：能力探測。三鍵全無 = 本機冇實作安全音量（入門級 Google TV 常見）
+            s.cap = Keeper.probe(c);
+            s.unsupported = Prefs.isUnsupported(c);
+            s.forced = Prefs.isForced(c);
+            if (s.unsupported && s.cap != Keeper.CAP_ABSENT) {
+                // 系統更新或用戶強制寫入後 key 真係出現 → 之前「未實作」的判斷作廢
+                Prefs.setUnsupported(c, false);
+                s.unsupported = false;
+            }
+
             // 國內 ROM 的清理 / 省電會 cancel 掉 job，被 cancel 之後唔會自己返嚟
             if (s.enabled && !s.paused && s.perm) {
                 // v3.3：已啟用但值被 ROM 改走時，舊版要等 6 小時 job 或用戶按「立即套用」。
@@ -494,6 +544,10 @@ public class MainActivity extends Activity {
         if (!s.perm) {
             st = getString(R.string.status_no_perm);
             color = "#FF8A80";
+        } else if (s.unsupported) {
+            // v3.5：本機冇實作，唔係故障，亦唔需要守衛
+            st = getString(R.string.status_unsupported);
+            color = "#9AA7B8";
         } else if (s.paused) {
             // fail 計數有可能是 0（由舊版升級 / SP 寫入失敗），唔好顯示「連續 0 次失敗」
             st = getString(R.string.status_paused, Math.max(s.fail, Guard.MAX_FAIL));
@@ -515,6 +569,8 @@ public class MainActivity extends Activity {
         v.append(line(Keeper.K_ENABLED, s.vEnabled, String.valueOf(Keeper.V_ENABLED)));
         v.append("\n").append(line(Keeper.K_STATE, s.vState, String.valueOf(Keeper.V_STATE)));
         v.append("\n").append(line(Keeper.K_CSD, s.vCsd, String.valueOf(Keeper.V_CSD)));
+        // v3.5：一眼看出本機到底有冇呢個功能，唔需要用戶自己用 adb 查
+        v.append("\n").append(getString(R.string.diag_cap, capText(s.cap)));
 
         if (s.lastOk > 0) {
             v.append("\n").append(getString(R.string.last_ok, fmt(s.lastOk)));
@@ -543,6 +599,8 @@ public class MainActivity extends Activity {
         StringBuilder hint = new StringBuilder();
         if (!s.perm) {
             hint.append(getString(R.string.hint_no_perm));
+        } else if (s.unsupported) {
+            hint.append(getString(R.string.hint_unsupported));
         } else {
             if (s.paused) {
                 // v3.1：讀 Prefs 記住的真實原因，唔再讀會被重置的 Keeper.errCode()
@@ -557,6 +615,24 @@ public class MainActivity extends Activity {
             hint.append(getString(R.string.hint_normal));
         }
         hintView.setText(hint.toString());
+
+        // v3.5：只在真正需要「強制」時才顯示，避免正常用戶誤按
+        if (forceRow != null) {
+            forceRow.setVisibility(s.unsupported && !s.forced ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private String capText(int cap) {
+        if (cap == Keeper.CAP_PRESENT) {
+            return getString(R.string.cap_present);
+        }
+        if (cap == Keeper.CAP_ABSENT) {
+            return getString(R.string.cap_absent);
+        }
+        if (cap == Keeper.CAP_PARTIAL) {
+            return getString(R.string.cap_partial);
+        }
+        return getString(R.string.cap_unknown);
     }
 
     private String fmt(long ts) {
@@ -567,7 +643,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 單行顯示 key + 值 + 狀態標記，避免在低解像度電視上換行（值已由背景讀好） */    private String line(String key, String rawValue, String expect) {
+    /** 單行顯示 key + 值 + 狀態標記，避免在低解像度電視上換行（值已由背景讀好） */
+    private String line(String key, String rawValue, String expect) {
         String value = rawValue == null ? "" : rawValue;
         StringBuilder sb = new StringBuilder();
         sb.append(key).append(" = ");

@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">音量守衛</string>
     <string name="title">音量守衛</string>
-    <string name="version">v3.4</string>
+    <string name="version">v3.5</string>
     <string name="subtitle">維持 Android 安全音量三項設定，重啟或待機後自動補回。無背景服務、不定時輪詢。</string>
 
     <string name="perm_ok">權限：已取得 WRITE_SECURE_SETTINGS [OK]</string>
@@ -55,4 +55,16 @@
     <string name="diag_job_only">6 小時 job ✓（看門狗已被清）</string>
     <string name="diag_alarm">6 小時鬧鐘 ✓（本機無 JobScheduler）</string>
     <string name="diag_wd_only">只剩每日看門狗，開 App 會重排</string>
-    <string name="diag_none">已無排程，開 App 會重排</string></resources>
+    <string name="diag_none">已無排程，開 App 會重排</string>
+
+    <!-- v3.5：能力探測 —— 本機有冇實作安全音量 -->
+    <string name="status_unsupported">狀態：此電視未實作安全音量，無需守衛</string>
+    <string name="hint_unsupported">三條 key 在此機完全不存在，代表 Android 由頭到尾冇載入呢個功能：寫入只會建立死值，音量提示照樣唔會消失（假成功）。\n所有排程已取消，唔會再叫醒電視。\n如仍想一試（少數 ROM 會延後建立 key），可按「強制套用」。</string>
+    <string name="btn_force">強制套用（進階）</string>
+    <string name="err_unsupported">本機未實作安全音量</string>
+    <string name="diag_cap">能力：%1$s</string>
+    <string name="cap_present">三鍵齊全，功能在跑</string>
+    <string name="cap_partial">半實作（缺核心鍵）</string>
+    <string name="cap_absent">本機未實作</string>
+    <string name="cap_unknown">未知</string>
+</resources>

@@ -40,6 +40,14 @@ public final class Keeper {
     public static final int ERR_NO_PERM = 1;
     public static final int ERR_WRITE = 2;
     public static final int ERR_MISMATCH = 3;
+    /** v3.5：本機根本冇實作安全音量（三鍵從未存在） */
+    public static final int ERR_UNSUPPORTED = 4;
+
+    /** v3.5 能力探測結果 */
+    public static final int CAP_UNKNOWN = 0;  // 未探測
+    public static final int CAP_PRESENT = 1;  // 核心鍵存在，功能真的在跑
+    public static final int CAP_ABSENT = 2;   // 三鍵全無 → 系統冇載入呢個功能
+    public static final int CAP_PARTIAL = 3;  // 只有輔助鍵有值（半實作，仍可寫）
 
     public static final int SOFT_NONE = 0;
     public static final int SOFT_STATE = 1;
@@ -64,6 +72,12 @@ public final class Keeper {
 
     public static String errDetail() {
         return errDetail == null ? "" : errDetail;
+    }
+
+    /** 由 Guard 設定「能力不足」等非寫入類錯誤 */
+    static void setError(int code, String detail) {
+        errCode = code;
+        errDetail = detail == null ? "" : detail;
     }
 
     public static int softCode() {
@@ -116,6 +130,35 @@ public final class Keeper {
             return v == null ? "" : v;
         } catch (Throwable t) {
             return "";
+        }
+    }
+
+    /**
+     * v3.5：探測本機到底有冇實作「安全音量」。
+     *
+     * 為什麼要探測：Android TV / Google TV 多數**冇**開啟
+     * `config_safe_media_volume_enabled`（TV 用 HDMI／光纖出聲，冇耳機音量場景），
+     * 於是 AudioService 由頭到尾冇建立過呢三條 key。
+     * 舊版照寫 enabled=0，回讀又真的讀到 0，於是顯示「已生效」——
+     * 但系統根本冇載入呢個 flag，等於寫了一個死 key，純粹假成功。
+     *
+     * 判斷依據：有實作的機型，開機時 AudioService 一定會寫
+     * `safe_media_volume_enabled`（1 或 0）。三條 key 全無 = 功能不存在。
+     */
+    public static int probe(Context c) {
+        if (c == null) {
+            return CAP_UNKNOWN;
+        }
+        try {
+            boolean hasEnabled = get(c, K_ENABLED).length() > 0;
+            boolean hasState = get(c, K_STATE).length() > 0;
+            boolean hasCsd = get(c, K_CSD).length() > 0;
+            if (!hasEnabled && !hasState && !hasCsd) {
+                return CAP_ABSENT;
+            }
+            return hasEnabled ? CAP_PRESENT : CAP_PARTIAL;
+        } catch (Throwable t) {
+            return CAP_UNKNOWN;
         }
     }
 

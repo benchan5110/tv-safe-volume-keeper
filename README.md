@@ -48,7 +48,7 @@ Android 的「安全音量」（把最大音量夾在 60%、每次開機彈一�
 
 | 系統 | 狀態 |
 |---|---|
-| Google TV / Android TV（AOSP、Sony、TCL Google TV、Chromecast） | 支援（Plan A 授權即可） |
+| Google TV / Android TV（AOSP、Sony、TCL Google TV、Chromecast） | 支援（Plan A 授權即可）；**若該機根本未實作安全音量（入門級 Google TV 常見），v3.5 會直接標示「未實作」並停止排程** |
 | 國內 AOSP 衍生（小米、海信、康佳、創維、TCL 國內版等） | 支援；`pm grant` 被拒時用 Plan B |
 | Android 5.0 – 14（API 21–34） | 支援 |
 | Samsung Tizen TV | **另版移植**：`platforms/tizen`（`.wgt`，可真正鎖音量） |
@@ -63,6 +63,25 @@ Android 的「安全音量」（把最大音量夾在 60%、每次開機彈一�
 夾不夾音量）；`audio_safe_volume_state` 與 `audio_safe_csd_next_warning` 只做 best-effort —
 部分 ROM 的 state 值域是 0..2，寫 3 會被改回，這種情況只顯示提示，**不算失敗、不會觸發自動暫停**。
 所有寫入都會回讀驗證，被 ROM 改回就明確報錯，不會假裝成功。
+
+### 能力探測（v3.5）
+
+寫入之前先確認**本機到底有沒有這個功能**：開啟安全音量的機型，開機時 AudioService 一定會寫
+`safe_media_volume_enabled`（1 或 0）。三條 key 全部不存在 = 系統從來沒有載入這個機制
+（Android TV / Google TV 十分常見，因為電視用 HDMI／光纖出聲，沒有耳機音量場景）。
+
+這種情況舊版會照寫、回讀又真的讀到 0，於是顯示「已生效」——**假成功**：寫的是一個死 key，
+音量提示不會消失。v3.5 改為：
+
+- 直接顯示「此電視未實作安全音量，無需守衛」；
+- **取消所有排程**（不再每 6 小時 + 每日叫醒電視，對 1 GB RAM 的入門機尤其重要）；
+- 保留「強制套用（進階）」按鈕，給少數會延後建立 key 的 ROM 一個出口。
+
+想知道自己的電視屬於哪種，開 App 看「能力：」那一行，或用 adb：
+
+```bash
+adb shell settings get global safe_media_volume_enabled   # null = 未實作
+```
 
 ## 安裝
 
@@ -165,6 +184,7 @@ ANDROID_HOME=/path/to/sdk JDK_HOME=/path/to/jdk17 bash scripts/build.sh
 
 | 版本 | 重點 |
 |---|---|
+| v3.5 | 修正**假成功**：寫入前先探測本機有無實作安全音量，沒有就標示「未實作」、停止一切寫入與排程（不再叫醒 1 GB RAM 的電視），另加「強制套用」出口與能力診斷行 |
 | v3.4 | 補強最弱的一環 —— 排程可靠性：新增 **每日看門狗**（job 被 ROM 清掉後，最壞 24 小時內自癒）、`ensure()` 會補掛被清掉的看門狗、UI 新增「排程存活」與「上次檢查」診斷行；`build.ps1` 補上 README 一直寫住但唔存在的 `-JdkHome`，`build.sh` 支援 `VARIANT` / `JDK_HOME` |
 | v3.3 | 修 5 項狀態一致性問題：還原對「key 本來不存在」誤報失敗、還原只驗證一鍵、「失敗計數＋暫停」非原子寫入、UI 與背景 job 的寫入交錯、開 App 見到「待補回」卻不會即場補；「立即套用」失敗時不再丟失已自動暫停狀態 |
 | v3.2 | 修 8 項殘留問題：開機補回後冇續期（JobScheduler 不可用的機型守護永久斷）、停用後仍每 6 小時叫醒系統、開機 job 無法跨重啟、`cancel()` 未清排程時間戳、「重新檢查」顯示舊結論、處理中仍被舊刷新覆寫、暫停次數顯示 0、已停用機型每次開機仍排一次無用 job |
@@ -174,6 +194,29 @@ ANDROID_HOME=/path/to/sdk JDK_HOME=/path/to/jdk17 bash scripts/build.sh
 | v2.1 | 修自動暫停狀態睇唔到原因、重裝後守護靜默失效、主執行緒寫設定、JobScheduler fallback、DPAD 焦點 |
 | v2.0 | 修 `putString("999999.0")` 造成的 `NumberFormatException` 崩潰循環、15 分鐘無限重寫、開機廣播 ANR |
 | v1.0 | 初版 |
+
+<details>
+<summary>v3.5 修的是「假成功」（點擊展開）</summary>
+
+問題不在寫入邏輯，而在**寫入之前沒有確認本機到底有沒有這個功能**。
+
+Android TV / Google TV 預設不會開啟 `config_safe_media_volume_enabled`（電視用 HDMI／光纖輸出，
+沒有「戴耳機聽太大聲」這個場景），所以 AudioService 從頭到尾沒有建立過那三條 key。
+舊版照寫 `enabled = 0`，回讀又真的讀到 `0` → 顯示「守護中，設定已生效」。
+
+實際上寫進去的是一個**沒有任何人讀取**的死值，音量提示照樣會彈。
+
+| 情況 | v3.4 | v3.5 |
+|---|---|---|
+| 機型有實作（多數國內 AOSP / Sony 等） | 正常 | 正常，行為不變 |
+| 機型冇實作（入門 Google TV，如 TCL S5K） | 顯示「已生效」（假成功），仍然每 6 小時 + 每日叫醒電視 | 顯示「此電視未實作安全音量，無需守衛」，**取消全部排程**，另留「強制套用（進階）」 |
+| 想自己核實 | 要自己用 adb 查 | 開 App 看「能力：」一行 |
+| 之後 ROM 更新真的加上了功能 | — | 偵測到 key 出現就自動清掉「未實作」標記，可以正常使用 |
+
+對 1 GB RAM 的入門機（例如 TCL S5K 這類 1 GB + 8 GB 的 FHD QLED）意義最大：
+連每日一次的無意義喚醒都不再有。
+
+</details>
 
 <details>
 <summary>v3.4 補強了什麼（點擊展開）</summary>
