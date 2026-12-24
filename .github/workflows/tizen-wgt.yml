@@ -98,13 +98,27 @@ jobs:
       - name: Package WGT
         run: |
           set -euo pipefail
+          LOG="tizen-studio-data/cli/logs/cli.log"
+
+          # web 專案要先 build-web 產生 .buildResult，package 只能對 .buildResult 打包
+          tizen build-web -- "$PWD/platforms/tizen" || {
+            echo "::error::tizen build-web 失敗"
+            tail -80 "$LOG" 2>/dev/null || true
+            exit 1
+          }
+          test -d "platforms/tizen/.buildResult"
+
+          timeout 900 tizen package -t wgt -s "$PROFILE_NAME" \
+            -- "$PWD/platforms/tizen/.buildResult" || {
+            echo "::error::tizen package 失敗"
+            tail -120 "$LOG" 2>/dev/null || true
+            exit 1
+          }
+
           mkdir -p dist
-          timeout 900 tizen package -t wgt -s "$PROFILE_NAME" -o "$PWD/dist" -- "$PWD/platforms/tizen"
-          ls -l dist
-          # tizen CLI 依 app id 命名輸出，這裡統一改成固定名稱
-          SRC=$(ls dist/*.wgt 2>/dev/null | head -n1)
-          [ -n "$SRC" ] || { echo "::error::未產出任何 .wgt"; ls -R dist; exit 1; }
-          [ "$SRC" = "dist/${WGT_NAME}" ] || mv "$SRC" "dist/${WGT_NAME}"
+          SRC=$(ls ./*.wgt 2>/dev/null | head -n1)
+          [ -n "$SRC" ] || { echo "::error::未產出任何 .wgt"; ls -R . | head -40; exit 1; }
+          mv "$SRC" "dist/${WGT_NAME}"
           ls -l "dist/${WGT_NAME}"
           echo "--- 內容檢查 ---"
           unzip -l "dist/${WGT_NAME}" | head -40
