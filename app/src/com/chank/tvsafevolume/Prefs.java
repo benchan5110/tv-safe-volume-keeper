@@ -69,13 +69,26 @@ public final class Prefs {
         }
     }
 
-    public static int bumpFail(Context c) {
+    /**
+     * v3.3：失敗計數與暫停標記寫在同一次 commit 內。
+     * 舊版分兩次 apply（bumpFail 再 setPaused），程序在這兩次之間被 ROM 殺掉，
+     * 就會留下「fail=3 但 paused=false」的中間態，之後每 6 小時再白白試三次。
+     *
+     * @return true 表示已達上限並已標記暫停
+     */
+    public static boolean recordFailure(Context c, int limit) {
         try {
-            int n = failCount(c) + 1;
-            sp(c).edit().putInt(K_FAIL, n).apply();
-            return n;
+            SharedPreferences p = sp(c);
+            int n = p.getInt(K_FAIL, 0) + 1;
+            SharedPreferences.Editor e = p.edit().putInt(K_FAIL, n);
+            boolean pause = n >= limit;
+            if (pause) {
+                e.putBoolean(K_PAUSED, true).putBoolean(K_ON, false);
+            }
+            e.apply();
+            return pause;
         } catch (Throwable t) {
-            return 0;
+            return false;
         }
     }
 

@@ -283,7 +283,9 @@ public class MainActivity extends Activity {
             public void run() {
                 boolean ok;
                 try {
-                    Prefs.setPaused(app, false);
+                    // v3.3：唔再預先清 paused。舊版在失敗時會靜靜丟掉「已自動暫停」狀態，
+                    // 令畫面由「連續 N 次失敗」變成普通「已關閉」，用戶唔知發生咩事。
+                    // 現在只在 Guard.enable 真正成功時才由它清 paused。
                     ok = Guard.enable(app);
                 } catch (Throwable t) {
                     ok = false;
@@ -443,6 +445,27 @@ public class MainActivity extends Activity {
 
             // 國內 ROM 的清理 / 省電會 cancel 掉 job，被 cancel 之後唔會自己返嚟
             if (s.enabled && !s.paused && s.perm) {
+                // v3.3：已啟用但值被 ROM 改走時，舊版要等 6 小時 job 或用戶按「立即套用」。
+                // 開 App 見到「待補回」卻唔補，等於白等；這裡即場補一次，
+                // 失敗照樣計入 Guard 的 3 次上限，唔會無限重試。
+                if (!s.applied) {
+                    try {
+                        Guard.run(c);
+                    } catch (Throwable ignored) {
+                    }
+                    s.applied = Keeper.isApplied(c);
+                    s.enabled = Prefs.isEnabled(c);
+                    s.paused = Prefs.isPaused(c);
+                    s.fail = Prefs.failCount(c);
+                    s.lastOk = Prefs.lastOk(c);
+                    s.pauseCode = Prefs.pauseReasonCode(c);
+                    s.pauseDetail = Prefs.pauseReasonDetail(c);
+                    s.softCode = Keeper.softCode();
+                    s.softDetail = Keeper.softDetail();
+                    s.vEnabled = Keeper.get(c, Keeper.K_ENABLED);
+                    s.vState = Keeper.get(c, Keeper.K_STATE);
+                    s.vCsd = Keeper.get(c, Keeper.K_CSD);
+                }
                 try {
                     Scheduler.ensure(c);
                 } catch (Throwable ignored) {

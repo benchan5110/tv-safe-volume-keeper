@@ -48,9 +48,8 @@ public final class Guard {
                 // v3.1：暫停前先把真實原因寫入 Prefs —— Keeper 的錯誤碼會被下一次
                 // 調用重置成 ERR_NONE，UI 讀它就會誤報「系統限制」。
                 Prefs.setPauseReason(c, Keeper.errCode(), Keeper.errDetail());
-                if (Prefs.bumpFail(c) >= MAX_FAIL) {
-                    Prefs.setPaused(c, true);
-                    Prefs.setEnabled(c, false);
+                if (Prefs.recordFailure(c, MAX_FAIL)) {
+                    // v3.3：fail 計數與暫停狀態一次寫入，避免中間態
                     // 暫停後唔再需要叫醒系統，取消排程避免無意義的 6 小時 wakeup
                     Scheduler.cancel(c);
                 }
@@ -62,7 +61,7 @@ public final class Guard {
     }
 
     /** 用戶按「立即套用」 */
-    public static boolean enable(Context c) {
+    public static synchronized boolean enable(Context c) {
         if (c == null || !Keeper.hasPermission(c)) {
             return false;
         }
@@ -81,8 +80,13 @@ public final class Guard {
         return ok;
     }
 
-    /** 用戶按「停用並還原」 */
-    public static boolean disable(Context c) {
+    /**
+     * 用戶按「停用並還原」。
+     *
+     * v3.3：加上 synchronized —— 舊版只鎖 run()，若 6 小時 job 正在 run() 內寫入，
+     * 用戶同時按「停用並還原」，兩邊的寫入會交錯，可能出現「已還原但 enabled 又被寫回 0」。
+     */
+    public static synchronized boolean disable(Context c) {
         if (c == null) {
             return false;
         }
@@ -104,7 +108,7 @@ public final class Guard {
      *
      * v3.1：唔再由主執行緒呼叫（Settings 讀取 + 排程都會阻塞 UI）。
      */
-    public static boolean adoptIfAlreadyApplied(Context c) {
+    public static synchronized boolean adoptIfAlreadyApplied(Context c) {
         if (c == null || Prefs.isInited(c)) {
             return false;
         }

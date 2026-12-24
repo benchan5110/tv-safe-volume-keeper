@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Volume Guard</string>
     <string name="title">Volume Guard</string>
-    <string name="version">v3.2</string>
+    <string name="version">v3.3</string>
     <string name="subtitle">Keeps the three Android safe-volume settings and restores them after reboot. No background service, no polling.</string>
 
     <string name="perm_ok">Permission: WRITE_SECURE_SETTINGS granted [OK]</string>

@@ -157,6 +157,7 @@ ANDROID_HOME=/path/to/sdk bash scripts/build.sh
 
 | 版本 | 重點 |
 |---|---|
+| v3.3 | 修 5 項狀態一致性問題：還原對「key 本來不存在」誤報失敗、還原只驗證一鍵、「失敗計數＋暫停」非原子寫入、UI 與背景 job 的寫入交錯、開 App 見到「待補回」卻不會即場補；「立即套用」失敗時不再丟失已自動暫停狀態 |
 | v3.2 | 修 8 項殘留問題：開機補回後冇續期（JobScheduler 不可用的機型守護永久斷）、停用後仍每 6 小時叫醒系統、開機 job 無法跨重啟、`cancel()` 未清排程時間戳、「重新檢查」顯示舊結論、處理中仍被舊刷新覆寫、暫停次數顯示 0、已停用機型每次開機仍排一次無用 job |
 | v3.1 | 修 9 項會令電視卡頓／ANR／守護失效的隱患（主執行緒讀寫設定、開機廣播直接寫入、排程被 ROM 清掉後永久失效、暫停原因誤報、還原靜默失敗等）；新增 Tizen `.wgt` 版（真正鎖音量）、HarmonyOS NEXT ArkTS 參考實作與平台能力對照文件 |
 | v3.0 | 跨 ROM 兼容層（核心鍵 / 加固鍵分離）、Plan A + Plan B 雙授權路徑、三語界面、機型資訊列 |
@@ -164,6 +165,21 @@ ANDROID_HOME=/path/to/sdk bash scripts/build.sh
 | v2.1 | 修自動暫停狀態睇唔到原因、重裝後守護靜默失效、主執行緒寫設定、JobScheduler fallback、DPAD 焦點 |
 | v2.0 | 修 `putString("999999.0")` 造成的 `NumberFormatException` 崩潰循環、15 分鐘無限重寫、開機廣播 ANR |
 | v1.0 | 初版 |
+
+<details>
+<summary>v3.3 修掉的 5 項（點擊展開）</summary>
+
+| # | 問題 | 後果 | 修法 |
+|---|---|---|---|
+| 1 | `restore()` 用 `delete()` 的回傳行數判斷成功 | key 本來唔存在時回傳 0 → 當成失敗，再 `putString(null)`（部分 ROM 對 null 拋 `IllegalArgumentException`）→ 明明已還原都報「還原失敗」 | 一律以「回讀係 null」為成功標準，失敗再寫 null 重試 |
+| 2 | 還原只驗證 `safe_media_volume_enabled` | `state` / `csd` 刪唔掉會靜靜留低，等於半還原 | 三鍵逐一回讀，仍存在就報 `ERR_WRITE` |
+| 3 | 「失敗計數 + 暫停」分兩次 `apply()` | 程序在中間被 ROM 殺掉 → `fail=3` 但 `paused=false`，之後每 6 小時再白試三次 | 新增 `Prefs.recordFailure()`，一次 commit 寫齊 |
+| 4 | 只有 `Guard.run()` 加鎖，`enable()` / `disable()` 冇 | 6 小時 job 正在寫入時用戶按「停用並還原」，兩邊寫入交錯 → 可能「還原完又被寫回 0」 | 三個入口全部 `synchronized` |
+| 5 | 開 App 見到「守護中，設定待補回」時唔會補 | 要等 6 小時 job 或用戶手動按鈕，白等 | 開 App 即場 `Guard.run()` 一次（失敗照樣計入 3 次上限） |
+
+另外：「立即套用」之前會先清 `paused`，失敗時就把「已自動暫停」狀態靜靜抹掉；現在只在真正成功時才清。
+
+</details>
 
 <details>
 <summary>v3.2 修掉的 8 項（點擊展開）</summary>

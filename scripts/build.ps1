@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 <#
-  音量守衛 v3.2 — 無 Gradle 直接出 APK
+  音量守衛 v3.3 — 無 Gradle 直接出 APK
   用法：
     .\scripts\build.ps1
     .\scripts\build.ps1 -Keystore "D:\path\debug.jks"
@@ -15,7 +15,7 @@ param(
     [string]$KsAlias = "tvkey",
     [string]$KsPass = "tv123456",
     [string]$OutDir = "",
-    [string]$Variant = "v3.2"
+    [string]$Variant = "v3.3"
 )
 
 $ErrorActionPreference = "Stop"

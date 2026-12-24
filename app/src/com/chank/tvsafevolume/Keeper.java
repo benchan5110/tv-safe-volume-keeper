@@ -242,6 +242,13 @@ public final class Keeper {
      *
      * v3.1：部分 ROM 對 ContentResolver.delete 直接拋 SecurityException 或靜默無效，
      * 所以 delete 之後再寫 null（SettingsProvider 視 null 為刪除），最後回讀驗證。
+     *
+     * v3.3 修正兩個假失敗：
+     *  - `delete()` 回傳「刪了幾行」，key 本來唔存在時係 0，舊寫法當成失敗，
+     *    再去 putString(null)，部分 ROM 對 null 拋 IllegalArgumentException，
+     *    結果明明已還原都報「還原失敗」。現在一律以「回讀係 null」為成功標準。
+     *  - 舊版只驗證 enabled 一鍵，state / csd 刪唔掉會靜靜留低（等於半還原）。
+     *    現在三鍵逐一回讀。
      */
     public static boolean restore(Context c) {
         if (!hasPermission(c)) {
@@ -256,29 +263,15 @@ public final class Keeper {
         softDetail = "";
 
         String[] keys = new String[]{K_ENABLED, K_STATE, K_CSD};
-        boolean writeFailed = false;
-        String failedKey = "";
-
+        String left = "";
         for (String key : keys) {
-            boolean gone = false;
-            try {
-                int n = r.delete(Settings.Global.getUriFor(key), null, null);
-                gone = n > 0;
-            } catch (Throwable ignored) {
-                gone = false;
+            if (deleteKey(r, key) == null) {
+                continue;
             }
-            if (!gone) {
-                try {
-                    Settings.Global.putString(r, key, null);
-                    gone = true;
-                } catch (Throwable t) {
-                    writeFailed = true;
-                    failedKey = key;
-                }
-            }
-            if (!gone) {
-                writeFailed = true;
-                failedKey = key;
+            // 第一次刪唔走，再寫 null 試一次，仍然存在就記下
+            putNull(r, key);
+            if (deleteKey(r, key) != null && left.length() == 0) {
+                left = key;
             }
         }
 
@@ -289,11 +282,31 @@ public final class Keeper {
             errDetail = K_ENABLED + "=" + after;
             return false;
         }
-        if (writeFailed) {
+        if (left.length() > 0) {
             errCode = ERR_WRITE;
-            errDetail = "delete:" + failedKey;
+            errDetail = "left:" + left;
             return false;
         }
         return true;
+    }
+
+    /** @return null 表示該 key 已不存在（已還原到出廠值） */
+    private static String deleteKey(ContentResolver r, String key) {
+        try {
+            r.delete(Settings.Global.getUriFor(key), null, null);
+        } catch (Throwable ignored) {
+        }
+        try {
+            return Settings.Global.getString(r, key);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static void putNull(ContentResolver r, String key) {
+        try {
+            Settings.Global.putString(r, key, null);
+        } catch (Throwable ignored) {
+        }
     }
 }
