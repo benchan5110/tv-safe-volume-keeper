@@ -1,7 +1,7 @@
 name: Tizen WGT
 
-# 只做 Tizen（.wgt）。webOS / HarmonyOS NEXT 需要廠商簽名憑證與私有 SDK，
-# 在 CI 上做不到可靠簽名，所以那兩個平台維持「本機打包」（見 platforms/PORTING.md）。
+# 只做 Tizen（.wgt）。webOS 要 LG 簽名 profile、HarmonyOS NEXT 要華為 AGC 證書 + DevEco，
+# 公開 runner 上無法可靠簽名，所以那兩個平台維持本機打包（見 platforms/PORTING.md）。
 
 on:
   workflow_dispatch:
@@ -9,8 +9,8 @@ on:
     branches: [ main ]
     tags:
       - 'tizen-v*'
-    # 注意：GitHub 對 tag push 不套用 paths 過濾，所以打 tizen-v* tag 一定會觸發；
-    # 平時只有動到 platforms/tizen 或本檔才重建，避免每次改 README 都跑一次。
+    # GitHub 對 tag push 不套用 paths 過濾，所以打 tizen-v* tag 一定觸發；
+    # 平時只有動到 platforms/tizen 或本檔才重建。
     paths:
       - 'platforms/tizen/**'
       - '.github/workflows/tizen-wgt.yml'
@@ -23,6 +23,8 @@ env:
   TIZEN_HOME: ${{ github.workspace }}/tizen-studio
   PROFILE_NAME: ci
   WGT_NAME: VolumeGuard.wgt
+  APP_DIR: ${{ github.workspace }}/platforms/tizen
+  BUILD_DIR: ${{ github.workspace }}/platforms/tizen/.buildResult
 
 jobs:
   build:
@@ -65,73 +67,89 @@ jobs:
           test -x "$TIZEN_HOME/tools/ide/bin/tizen"
           echo "$TIZEN_HOME/tools/ide/bin" >> "$GITHUB_PATH"
 
-      - name: Prepare signing profile
+      - name: Install keyring tooling (needed for non-interactive signing)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gnome-keyring dbus-x11 unzip
+
+      - name: Prepare author certificate
         env:
           P12_B64: ${{ secrets.TIZEN_AUTHOR_P12_BASE64 }}
           P12_PASS: ${{ secrets.TIZEN_AUTHOR_P12_PASSWORD }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/cert"
+          CERT="$RUNNER_TEMP/cert/author.p12"
 
           if [ -n "${P12_B64:-}" ]; then
             echo "使用倉庫 Secrets 內的三星作者證書"
-            CERT="$RUNNER_TEMP/cert/author.p12"
             echo "$P12_B64" | base64 -d > "$CERT"
-            timeout 300 tizen security-profiles add -n "$PROFILE_NAME" \
-              -a "$CERT" -p "${P12_PASS:?缺少 TIZEN_AUTHOR_P12_PASSWORD}"
+            echo "CERT_PASS=${P12_PASS:?缺少 TIZEN_AUTHOR_P12_PASSWORD}" >> "$GITHUB_ENV"
           else
-            echo "::warning::未設定 TIZEN_AUTHOR_P12_BASE64，改用即棄自簽證書；只適合開發模式電視／模擬器測試，不能上架"
-            # tizen certificate 沒有輸出路徑參數，固定寫到 <tizen-studio-data>/keystore/author/
+            echo "::warning::未設定 TIZEN_AUTHOR_P12_BASE64，改用即棄自簽證書；只適合開發模式電視／模擬器，不能上架"
             ( cd "$RUNNER_TEMP/cert" && timeout 300 tizen certificate \
                 -a VolumeGuardCI -p tizen123 -f author \
                 -c HK -o Chank -n VolumeGuard -e ci@example.com )
-            CERT="${TIZEN_HOME}-data/keystore/author/author.p12"
-            [ -f "$CERT" ] || CERT=$(find "${TIZEN_HOME}-data" -name author.p12 -print -quit)
-            [ -f "$CERT" ] || { echo "::error::找不到 tizen certificate 產出的 author.p12"; find "${TIZEN_HOME}-data" -name '*.p12'; exit 1; }
-            cp "$CERT" "$RUNNER_TEMP/cert/author.p12"
-            timeout 300 tizen security-profiles add -n "$PROFILE_NAME" \
-              -a "$RUNNER_TEMP/cert/author.p12" -p tizen123
+            # tizen certificate 沒有輸出路徑參數，固定寫到 <tizen-studio-data>/keystore/author/
+            SRC="${TIZEN_HOME}-data/keystore/author/author.p12"
+            [ -f "$SRC" ] || SRC=$(find "${TIZEN_HOME}-data" -name 'author.p12' -print -quit)
+            [ -f "$SRC" ] || { echo "::error::找不到 tizen certificate 產出的 p12"; find "${TIZEN_HOME}-data" -name '*.p12'; exit 1; }
+            cp "$SRC" "$CERT"
+            echo "CERT_PASS=tizen123" >> "$GITHUB_ENV"
           fi
 
-          tizen security-profiles list
+          echo "CERT_PATH=$CERT" >> "$GITHUB_ENV"
+          ls -l "$CERT"
 
-      - name: Package WGT
+      - name: Build web app
         run: |
           set -euo pipefail
-          LOG="tizen-studio-data/cli/logs/cli.log"
+          tizen build-web -- "$APP_DIR"
+          test -d "$BUILD_DIR"
 
-          # web 專案要先 build-web 產生 .buildResult，package 只能對 .buildResult 打包
-          tizen build-web -- "$PWD/platforms/tizen" || {
-            echo "::error::tizen build-web 失敗"
-            tail -80 "$LOG" 2>/dev/null || true
-            exit 1
-          }
-          test -d "platforms/tizen/.buildResult"
-
-          timeout 900 tizen package -t wgt -s "$PROFILE_NAME" \
-            -- "$PWD/platforms/tizen/.buildResult" || {
-            echo "::error::tizen package 失敗"
-            tail -120 "$LOG" 2>/dev/null || true
-            exit 1
-          }
-
+      - name: Sign and package (single keyring session)
+        run: |
+          set -euo pipefail
           mkdir -p dist
+          # tizen 用 keyring 加密 profile 內的密碼；security-profiles add 與 package
+          # 必須在同一個已解鎖的 keyring session 內，否則會報 "Invaild password"。
+          export CERT_PATH CERT_PASS PROFILE_NAME BUILD_DIR APP_DIR
+          dbus-run-session -- bash -c '
+            set -euo pipefail
+            eval "$(printf "%s" "$CERT_PASS" | gnome-keyring-daemon --unlock --components=secrets)"
+            tizen security-profiles add -n "$PROFILE_NAME" -a "$CERT_PATH" -p "$CERT_PASS"
+            tizen security-profiles list
+            timeout 900 tizen package -t wgt -s "$PROFILE_NAME" -- "$BUILD_DIR"
+          '
           SRC=$(ls ./*.wgt 2>/dev/null | head -n1)
-          [ -n "$SRC" ] || { echo "::error::未產出任何 .wgt"; ls -R . | head -40; exit 1; }
+          [ -n "$SRC" ] || { echo "::error::未產出 .wgt"; tail -120 tizen-studio-data/cli/logs/cli.log 2>/dev/null || true; exit 1; }
           mv "$SRC" "dist/${WGT_NAME}"
           ls -l "dist/${WGT_NAME}"
-          echo "--- 內容檢查 ---"
+          echo "--- 簽名與內容 ---"
           unzip -l "dist/${WGT_NAME}" | head -40
 
+      - name: Fallback unsigned package
+        if: failure()
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cd "$APP_DIR"
+          rm -rf .buildResult
+          zip -r "$GITHUB_WORKSPACE/dist/VolumeGuard-unsigned.wgt" . \
+            -x '.*' -x '*.wgt'
+          ls -l "$GITHUB_WORKSPACE/dist"
+          echo "::warning::簽名步驟失敗，僅產出未簽名 .wgt（模擬器／手動簽名用）"
+
       - name: Upload artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: VolumeGuard-wgt
-          path: dist/${{ env.WGT_NAME }}
-          if-no-files-found: error
+          path: dist/*.wgt
+          if-no-files-found: warn
 
       - name: Attach to release (tag push only)
-        if: startsWith(github.ref, 'refs/tags/tizen-v')
+        if: startsWith(github.ref, 'refs/tags/tizen-v') && hashFiles('dist/VolumeGuard.wgt') != ''
         uses: softprops/action-gh-release@v2
         with:
           files: dist/${{ env.WGT_NAME }}
