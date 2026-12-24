@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8">
+    <title>Volume Guard</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+    <header>
+        <h1>Volume Guard</h1>
+        <p>LG webOS TV 版 &middot; 音量快捷控制</p>
+    </header>
+
+    <section class="notice">
+        LG 官方 <code>luna://com.webos.audio</code> 只開放 <code>volumeUp</code> /
+        <code>volumeDown</code> / <code>setMuted</code>，<strong>沒有絕對音量讀寫</strong>。
+        所以這個 App 只能做「快捷調音量」；要真正鎖上限，請用同一個倉庫裡的
+        <code>platforms/webos-ssap</code>（外部 SSAP 守衛）。
+    </section>
+
+    <section class="grid">
+        <button id="btnUp" class="focusable primary">音量 +1</button>
+        <button id="btnDown" class="focusable primary">音量 &minus;1</button>
+        <button id="btnMute" class="focusable">靜音 / 取消靜音</button>
+        <button id="btnQuiet" class="focusable neutral">降到安靜（&minus;15）</button>
+        <button id="btnHalf" class="focusable neutral">降到一半（&minus;25）</button>
+        <button id="btnExit" class="focusable neutral">離開</button>
+    </section>
+
+    <footer>
+        <p id="status">就緒。用方向鍵選按鈕，Enter 執行，Return 離開。</p>
+    </footer>
+</div>
+<script src="js/luna.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

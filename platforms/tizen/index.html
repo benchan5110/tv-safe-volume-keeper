@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Volume Guard</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+    <header>
+        <h1>Volume Guard</h1>
+        <p id="subtitle">Tizen TV 版 &middot; 音量上限守衛</p>
+    </header>
+
+    <section class="row">
+        <div class="cell">
+            <span class="label">目前音量</span>
+            <strong id="curVol">--</strong>
+        </div>
+        <div class="cell">
+            <span class="label">上限</span>
+            <strong id="capVol">30</strong>
+        </div>
+        <div class="cell">
+            <span class="label">狀態</span>
+            <strong id="state">已啟動</strong>
+        </div>
+    </section>
+
+    <section class="grid">
+        <button id="btnApply" class="focusable primary">套用上限</button>
+        <button id="btnHold" class="focusable">用目前音量做上限</button>
+        <button id="btnMinus" class="focusable">&minus;5</button>
+        <button id="btnPlus" class="focusable">+5</button>
+        <button id="btnToggle" class="focusable neutral">暫停守衛</button>
+        <button id="btnReset" class="focusable neutral">還原預設</button>
+    </section>
+
+    <footer>
+        <p id="hint">方向鍵 ← → 調上限，Enter 套用，Return 離開。Tizen 第三方 App 不能開機自啟，只在本 App 開著時守護。</p>
+    </footer>
+</div>
+<script src="js/main.js"></script>
+</body>
+</html>

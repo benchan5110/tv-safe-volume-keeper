@@ -17,3 +17,8 @@ local.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# webos-ssap
+node_modules/
+platforms/webos-ssap/.client-key
+

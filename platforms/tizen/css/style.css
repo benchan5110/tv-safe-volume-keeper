@@ -1,0 +1,83 @@
+/* Volume Guard - Tizen TV 版樣式（1080p 電視可用高度只有 ~540dp，全部壓在一屏內） */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+    width: 100%; height: 100%;
+    background: #0f1115;
+    color: #f2f4f8;
+    font-family: "Samsung One", "Noto Sans", sans-serif;
+    overflow: hidden;
+}
+
+#app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 3vh 4vw;
+    gap: 2.2vh;
+}
+
+header h1 { font-size: 4.2vh; font-weight: 700; letter-spacing: .02em; }
+header p  { font-size: 2.1vh; color: #8b93a7; margin-top: .6vh; }
+
+.row {
+    display: flex;
+    gap: 2vw;
+}
+
+.cell {
+    flex: 1;
+    background: #171a21;
+    border: .28vh solid #262b36;
+    border-radius: 1.4vh;
+    padding: 1.6vh 2vw;
+    display: flex;
+    flex-direction: column;
+    gap: .5vh;
+}
+
+.cell .label { font-size: 1.9vh; color: #8b93a7; }
+.cell strong { font-size: 3.6vh; font-weight: 700; }
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.6vh 1.4vw;
+    flex: 1;
+}
+
+button {
+    font-family: inherit;
+    font-size: 2.4vh;
+    font-weight: 600;
+    color: #eef1f6;
+    background: #1d222c;
+    border: .3vh solid #2b3240;
+    border-radius: 1.4vh;
+    cursor: pointer;
+    transition: transform .08s ease, background .12s ease;
+    min-height: 8vh;
+}
+
+button.primary { background: #1f6feb; border-color: #2f81f7; }
+button.neutral { background: #242a35; }
+
+button.focusable:focus {
+    outline: none;
+    background: #2b3547;
+    border-color: #ffffff;
+    transform: scale(1.02);
+}
+
+button.primary:focus { background: #2f81f7; border-color: #ffffff; }
+button:disabled { opacity: .45; }
+
+footer p {
+    font-size: 1.85vh;
+    line-height: 1.5;
+    color: #7d8598;
+}
+
+.ok  { color: #3fb950; }
+.bad { color: #f85149; }
+.warn{ color: #d29922; }
