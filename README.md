@@ -132,6 +132,17 @@ cd platforms/webos-ssap && npm install && node guard.js --host 192.168.1.50 --ca
 > webOS 與 HarmonyOS NEXT 不做 CI：前者要 LG 簽名 profile，後者要華為 AGC 證書 + DevEco，
 > 在公開 runner 上無法可靠完成，維持本機打包。
 
+已驗證的產物：[`tizen-v1.0.0`](https://github.com/benchan5110/tv-safe-volume-keeper/releases/tag/tizen-v1.0.0)
+（`VolumeGuard.wgt`，15.4 KB，內含 `author-signature.xml` + `signature1.xml`）。
+
+CI 上有兩個坑已處理掉，改 workflow 時不要踩：
+
+1. `tizen certificate` 沒有輸出路徑參數，`-f author` 會固定寫到 `<tizen-studio-data>/keystore/author/author.p12`
+   （而且它會自動補 `.p12`，所以 `-f author.p12` 會變成 `author.p12.p12`）；
+2. `tizen` 用 GNOME keyring 加密 profile 內的密碼，`security-profiles add` 與 `tizen package`
+   必須在同一個已解鎖的 keyring session 內，否則報 `Invaild password`。workflow 用
+   `dbus-run-session` + `gnome-keyring-daemon --replace --unlock` 包住，並重試 3 次。
+
 ## 編譯
 
 不需要 Gradle，只要有 JDK 17 + Android SDK（build-tools 34.0.0、platform android-34）：
