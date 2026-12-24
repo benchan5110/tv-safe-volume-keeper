@@ -29,9 +29,11 @@ public class KeepAlarmReceiver extends BroadcastReceiver {
                     if (active) {
                         Guard.run(app);
                     }
-                    if (!boot && active) {
+                    // v3.2：開機補回（boot=true）之前唔會建立週期排程，於是 JobScheduler
+                    // 不可用的機型開機跑完一次就永久斷守護。兩條路徑都要續期。
+                    if (active) {
                         Scheduler.schedule(app);
-                    } else if (!boot && !active) {
+                    } else {
                         Scheduler.cancel(app);
                     }
                 } catch (Throwable ignored) {

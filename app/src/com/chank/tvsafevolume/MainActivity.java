@@ -56,8 +56,12 @@ public class MainActivity extends Activity {
     private Button scriptBtn;
 
     private volatile boolean busy = false;
-    private volatile boolean lastApplied = false;
     private boolean compact = false;
+
+    /** 刷新完成後的回呼（在 UI 執行緒），只帶「核心設定是否生效」 */
+    private interface RefreshCallback {
+        void onSnapshot(boolean applied);
+    }
 
     /** 每次刷新遞增，舊的回呼結果直接丟棄，避免快速切換時畫面跳字 */
     private volatile int token = 0;
@@ -203,8 +207,15 @@ public class MainActivity extends Activity {
         recheckBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                refresh();
-                toast(getString(lastApplied ? R.string.toast_core_on : R.string.toast_core_off));
+                // v3.2：用剛讀回來的新快照出 toast。之前讀 lastApplied（上一輪渲染的結果），
+                // 剛改完狀態立刻按「重新檢查」會顯示舊結論。
+                refresh(new RefreshCallback() {
+                    @Override
+                    public void onSnapshot(boolean applied) {
+                        toast(getString(applied
+                                ? R.string.toast_core_on : R.string.toast_core_off));
+                    }
+                });
             }
         });
 
@@ -311,6 +322,8 @@ public class MainActivity extends Activity {
 
     private void startBusy() {
         busy = true;
+        // v3.2：令正在飛的舊刷新失效，否則它回來時會把「處理中…」覆寫成舊狀態
+        token++;
         setButtonsEnabled(false);
         statusView.setText(R.string.status_busy);
         statusView.setTextColor(Color.parseColor("#8FA0B5"));
@@ -376,6 +389,10 @@ public class MainActivity extends Activity {
      * 觸發一次背景刷新。所有 Settings 讀取、第一次接管、排程自檢都在這裡的 worker 做。
      */
     private void refresh() {
+        refresh(null);
+    }
+
+    private void refresh(final RefreshCallback cb) {
         final int my = ++token;
         final Context app = getApplicationContext();
         Thread t = new Thread(new Runnable() {
@@ -391,6 +408,9 @@ public class MainActivity extends Activity {
                             return;
                         }
                         render(fs);
+                        if (cb != null) {
+                            cb.onSnapshot(fs.applied);
+                        }
                     }
                 });
             }
@@ -437,15 +457,14 @@ public class MainActivity extends Activity {
         permView.setText(s.perm ? R.string.perm_ok : R.string.perm_missing);
         permView.setTextColor(Color.parseColor(s.perm ? "#6BE39B" : "#FF8A80"));
 
-        lastApplied = s.applied;
-
         String st;
         String color;
         if (!s.perm) {
             st = getString(R.string.status_no_perm);
             color = "#FF8A80";
         } else if (s.paused) {
-            st = getString(R.string.status_paused, s.fail);
+            // fail 計數有可能是 0（由舊版升級 / SP 寫入失敗），唔好顯示「連續 0 次失敗」
+            st = getString(R.string.status_paused, Math.max(s.fail, Guard.MAX_FAIL));
             color = "#FF9F43";
         } else if (!s.enabled) {
             st = getString(R.string.status_off);

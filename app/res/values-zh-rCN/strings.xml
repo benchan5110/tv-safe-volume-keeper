@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">音量守卫</string>
     <string name="title">音量守卫</string>
-    <string name="version">v3.1</string>
+    <string name="version">v3.2</string>
     <string name="subtitle">维持安卓安全音量三项设置，重启或待机后自动补回。无后台服务、不定时轮询。</string>
 
     <string name="perm_ok">权限：已获得 WRITE_SECURE_SETTINGS [OK]</string>

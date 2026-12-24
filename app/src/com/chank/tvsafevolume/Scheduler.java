@@ -52,6 +52,8 @@ public final class Scheduler {
         cancelAlarm(c);
         cancelJob(c, BOOT_JOB_ID);
         cancelAlarm(c, REQ_BOOT);
+        // v3.2：清掉時間戳，否則 API 21–23 的 ensure() 會以為「仍然有排程」而不再重排
+        Prefs.setLastSchedule(c, 0L);
     }
 
     /**
@@ -90,7 +92,8 @@ public final class Scheduler {
                         new ComponentName(c.getApplicationContext(), KeepJobService.class));
                 b.setMinimumLatency(BOOT_DELAY);
                 b.setOverrideDeadline(BOOT_DELAY + 30L * 1000L);
-                b.setPersisted(false);
+                // v3.2：改成持久 job —— 若電視在 45 秒窗口內被拔電／重啟，補回唔會漏掉
+                b.setPersisted(true);
                 if (js.schedule(b.build()) == JobScheduler.RESULT_SUCCESS) {
                     return;
                 }

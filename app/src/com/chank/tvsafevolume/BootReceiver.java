@@ -49,8 +49,9 @@ public class BootReceiver extends BroadcastReceiver {
                 }
             }
 
-            // 沒有任何設定時唔需要叫醒系統
-            if (!Prefs.isEnabled(app) && !Prefs.isInited(app)) {
+            // 沒有任何設定時唔需要叫醒系統；已停用（或已自動暫停）亦唔需要
+            boolean enabled = Prefs.isEnabled(app);
+            if (!enabled && Prefs.isInited(app)) {
                 return;
             }
 

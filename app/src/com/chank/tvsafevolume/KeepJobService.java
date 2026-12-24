@@ -37,6 +37,9 @@ public class KeepJobService extends JobService {
                     if (jobId == Scheduler.BOOT_JOB_ID && active) {
                         // 開機補回完成後才建立週期守護，避免兩套排程互相覆蓋
                         Scheduler.schedule(app);
+                    } else if (!active) {
+                        // v3.2：守護已停用／已暫停時，唔應該再每 6 小時叫醒系統
+                        Scheduler.cancel(app);
                     }
                 } catch (Throwable ignored) {
                 } finally {

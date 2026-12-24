@@ -157,12 +157,29 @@ ANDROID_HOME=/path/to/sdk bash scripts/build.sh
 
 | 版本 | 重點 |
 |---|---|
+| v3.2 | 修 8 項殘留問題：開機補回後冇續期（JobScheduler 不可用的機型守護永久斷）、停用後仍每 6 小時叫醒系統、開機 job 無法跨重啟、`cancel()` 未清排程時間戳、「重新檢查」顯示舊結論、處理中仍被舊刷新覆寫、暫停次數顯示 0、已停用機型每次開機仍排一次無用 job |
 | v3.1 | 修 9 項會令電視卡頓／ANR／守護失效的隱患（主執行緒讀寫設定、開機廣播直接寫入、排程被 ROM 清掉後永久失效、暫停原因誤報、還原靜默失敗等）；新增 Tizen `.wgt` 版（真正鎖音量）、HarmonyOS NEXT ArkTS 參考實作與平台能力對照文件 |
 | v3.0 | 跨 ROM 兼容層（核心鍵 / 加固鍵分離）、Plan A + Plan B 雙授權路徑、三語界面、機型資訊列 |
 | v2.2 | 修 `csd` 寫入失敗造成「假故障自動暫停」、修 1080p 電視底部被切走（~790dp → ~420dp）、還原改為三鍵刪除 |
 | v2.1 | 修自動暫停狀態睇唔到原因、重裝後守護靜默失效、主執行緒寫設定、JobScheduler fallback、DPAD 焦點 |
 | v2.0 | 修 `putString("999999.0")` 造成的 `NumberFormatException` 崩潰循環、15 分鐘無限重寫、開機廣播 ANR |
 | v1.0 | 初版 |
+
+<details>
+<summary>v3.2 修掉的 8 項（點擊展開）</summary>
+
+| # | 問題 | 後果 | 修法 |
+|---|---|---|---|
+| 1 | `KeepAlarmReceiver` 的開機補回分支沒有續期週期排程 | JobScheduler 被 ROM 精簡的機型，開機跑完一次就永久斷守護 | 兩條路徑（job / alarm）成功後都 `Scheduler.schedule()` |
+| 2 | `KeepJobService` 在守護已停用／暫停時仍保留 6 小時週期 job | 每 6 小時無意義叫醒 CPU，省電 ROM 會更積極殺 App | 非 active 時 `Scheduler.cancel()` |
+| 3 | 開機補回 job 設 `setPersisted(false)` | 電視在 45 秒窗口內被拔電／重啟，補回直接漏掉 | 改持久 job，重啟後仍會補一次 |
+| 4 | `Scheduler.cancel()` 沒清 `lastSchedule` | API 21–23 的 `ensure()` 以為「仍在排程」，之後不再重排 | cancel 時清零時間戳 |
+| 5 | 「重新檢查」的 toast 讀上一輪渲染的結果 | 剛改完狀態立即按，會顯示舊結論 | 刷新帶 callback，用新快照出 toast |
+| 6 | `startBusy()` 沒有令在飛的刷新失效 | 舊刷新回來時把「處理中…」覆寫成舊狀態，看起來像按了沒反應 | `startBusy()` 遞增 token |
+| 7 | 暫停狀態的失敗次數可能為 0（舊版升級／SP 寫入失敗） | 顯示「連續 0 次失敗」 | 顯示時取 `max(fail, MAX_FAIL)` |
+| 8 | 已停用（或已暫停）的機型每次開機仍排一個無用 job | 多一次 45 秒喚醒 | 只在「啟用中」或「從未初始化」時排 |
+
+</details>
 
 <details>
 <summary>v3.1 修掉的 9 項（點擊展開）</summary>
