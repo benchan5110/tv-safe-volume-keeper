@@ -78,6 +78,10 @@ public class MainActivity extends Activity {
         String softDetail = "";
         String pauseDetail = "";
         long lastOk;
+        long lastCheck;
+        boolean jobPending;
+        boolean wdPending;
+        boolean periodicAlarm;
         String vEnabled = "";
         String vState = "";
         String vCsd = "";
@@ -470,7 +474,12 @@ public class MainActivity extends Activity {
                     Scheduler.ensure(c);
                 } catch (Throwable ignored) {
                 }
+                // v3.4：把排程存活狀態讀出來，UI 直接顯示，唔需要用戶自己猜
+                s.jobPending = Scheduler.jobPending(c);
+                s.wdPending = Scheduler.watchdogPending(c);
+                s.periodicAlarm = Scheduler.periodicAlarmPending(c);
             }
+            s.lastCheck = Prefs.lastCheck(c);
         } catch (Throwable ignored) {
         }
         return s;
@@ -508,9 +517,26 @@ public class MainActivity extends Activity {
         v.append("\n").append(line(Keeper.K_CSD, s.vCsd, String.valueOf(Keeper.V_CSD)));
 
         if (s.lastOk > 0) {
-            v.append("\n").append(getString(R.string.last_ok,
-                    new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-                            .format(new Date(s.lastOk))));
+            v.append("\n").append(getString(R.string.last_ok, fmt(s.lastOk)));
+        }
+        if (s.lastCheck > 0) {
+            v.append("\n").append(getString(R.string.last_check, fmt(s.lastCheck)));
+        }
+        // v3.4：排程診斷 —— 一眼看出 job / 看門狗 / 週期鬧鐘邊個仍在
+        if (s.enabled && !s.paused) {
+            String sched;
+            if (s.jobPending && s.wdPending) {
+                sched = getString(R.string.diag_job_wd);
+            } else if (s.jobPending) {
+                sched = getString(R.string.diag_job_only);
+            } else if (s.periodicAlarm) {
+                sched = getString(R.string.diag_alarm);
+            } else if (s.wdPending) {
+                sched = getString(R.string.diag_wd_only);
+            } else {
+                sched = getString(R.string.diag_none);
+            }
+            v.append("\n").append(getString(R.string.diag_sched, sched));
         }
         valuesView.setText(v.toString());
 
@@ -533,8 +559,15 @@ public class MainActivity extends Activity {
         hintView.setText(hint.toString());
     }
 
-    /** 單行顯示 key + 值 + 狀態標記，避免在低解像度電視上換行（值已由背景讀好） */
-    private String line(String key, String rawValue, String expect) {
+    private String fmt(long ts) {
+        try {
+            return new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(new Date(ts));
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** 單行顯示 key + 值 + 狀態標記，避免在低解像度電視上換行（值已由背景讀好） */    private String line(String key, String rawValue, String expect) {
         String value = rawValue == null ? "" : rawValue;
         StringBuilder sb = new StringBuilder();
         sb.append(key).append(" = ");

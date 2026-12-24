@@ -32,11 +32,17 @@ Android 的「安全音量」（把最大音量夾在 60%、每次開機彈一�
 - 一鍵套用 / 一鍵還原（還原＝三鍵全部刪除，回到出廠值）
 - 開機、App 更新後、每 6 小時低頻檢查；值正確時**不寫任何東西**
 - 連續 3 次寫入失敗自動暫停，避免拖慢系統
-- 每個 key 的實際值、狀態、上次成功時間一目瞭然
+- **每日看門狗**：就算國產 ROM 把 job 清掉，最壞 24 小時內也會自癒（一日一次喚醒）
+- 每個 key 的實際值、狀態、上次成功／上次檢查時間一目瞭然，並顯示排程是否仍然存活
 - 三語界面：English / 简体中文 / 繁體中文（跟隨系統語言）
 - 遙控器 DPAD 導航（明確四向焦點、聚焦白邊）
 - 1080p / 720p 電視自動切換緊湊排版
 - 普通 APK 安裝，**免 root、免 ADB 常駐**
+
+> 為什麼要「每日看門狗」：國產 ROM 的「電視管家 / 省電」會把 JobScheduler 的 job 直接 cancel，
+> 被 cancel 之後系統**不會**再叫它，App 又不在跑 —— 守護會靜靜死亡，直到你下次開 App 才發現。
+> 看門狗是一個 24 小時的非精確鬧鐘（`setAndAllowWhileIdle`，不需要 `SCHEDULE_EXACT_ALARM` 權限），
+> 醒來只做「檢查排程 + 必要時補一次」，代價是一日一次喚醒，換來最壞 24 小時內自癒。
 
 ## 兼容性
 
@@ -145,10 +151,12 @@ CI 上有兩個坑已處理掉，改 workflow 時不要踩：
 ```
 
 ```bash
-ANDROID_HOME=/path/to/sdk bash scripts/build.sh
+ANDROID_HOME=/path/to/sdk JDK_HOME=/path/to/jdk17 bash scripts/build.sh
 ```
 
 > `aapt2` 不支援非 ASCII 路徑，請把專案放在純英文路徑（例如 `C:\tsv_build`）再編譯。
+> Windows 用 `build.ps1`（`-AndroidSdk` / `-JdkHome` / `-Keystore` / `-Variant`），
+> macOS / Linux 用 `build.sh`（對應環境變數 `ANDROID_HOME` / `JDK_HOME` / `KEYSTORE` / `VARIANT`）。
 
 簽名用的 keystore **不納入版本控制**（`.gitignore` 已排除 `*.jks` / `*.keystore`）。
 同一把 key 才能在舊版之上覆蓋安裝並保留已授予的權限，請自行備份。
@@ -157,6 +165,7 @@ ANDROID_HOME=/path/to/sdk bash scripts/build.sh
 
 | 版本 | 重點 |
 |---|---|
+| v3.4 | 補強最弱的一環 —— 排程可靠性：新增 **每日看門狗**（job 被 ROM 清掉後，最壞 24 小時內自癒）、`ensure()` 會補掛被清掉的看門狗、UI 新增「排程存活」與「上次檢查」診斷行；`build.ps1` 補上 README 一直寫住但唔存在的 `-JdkHome`，`build.sh` 支援 `VARIANT` / `JDK_HOME` |
 | v3.3 | 修 5 項狀態一致性問題：還原對「key 本來不存在」誤報失敗、還原只驗證一鍵、「失敗計數＋暫停」非原子寫入、UI 與背景 job 的寫入交錯、開 App 見到「待補回」卻不會即場補；「立即套用」失敗時不再丟失已自動暫停狀態 |
 | v3.2 | 修 8 項殘留問題：開機補回後冇續期（JobScheduler 不可用的機型守護永久斷）、停用後仍每 6 小時叫醒系統、開機 job 無法跨重啟、`cancel()` 未清排程時間戳、「重新檢查」顯示舊結論、處理中仍被舊刷新覆寫、暫停次數顯示 0、已停用機型每次開機仍排一次無用 job |
 | v3.1 | 修 9 項會令電視卡頓／ANR／守護失效的隱患（主執行緒讀寫設定、開機廣播直接寫入、排程被 ROM 清掉後永久失效、暫停原因誤報、還原靜默失敗等）；新增 Tizen `.wgt` 版（真正鎖音量）、HarmonyOS NEXT ArkTS 參考實作與平台能力對照文件 |
@@ -165,6 +174,21 @@ ANDROID_HOME=/path/to/sdk bash scripts/build.sh
 | v2.1 | 修自動暫停狀態睇唔到原因、重裝後守護靜默失效、主執行緒寫設定、JobScheduler fallback、DPAD 焦點 |
 | v2.0 | 修 `putString("999999.0")` 造成的 `NumberFormatException` 崩潰循環、15 分鐘無限重寫、開機廣播 ANR |
 | v1.0 | 初版 |
+
+<details>
+<summary>v3.4 補強了什麼（點擊展開）</summary>
+
+問題不是單一 bug，而是整體最弱的一環：**排程一旦被 ROM 清掉，就沒有任何東西會把它拉回來**。
+
+| 弱點 | 之前的行為 | 現在 |
+|---|---|---|
+| job 被 ROM 清理 | 只有下次開 App 的 `ensure()` 才會發現；幾日不開 App 就一直冇守護 | 每日看門狗鬧鐘，最壞 24 小時內自癒 |
+| 看門狗／鬧鐘被清 | 無從得知 | `ensure()` 每次都會補掛看門狗 |
+| 用戶無法判斷守護有冇斷 | 只看到「上次成功」，而值一直正確時它不會更新 | 新增「上次檢查」＋「排程：6 小時 job ✓ / 每日看門狗 ✓」診斷行 |
+| README 寫 `build.ps1 -JdkHome` | 參數根本不存在，照抄會報錯 | 真正加上 `-JdkHome` |
+| `build.sh` 輸出固定叫 `音量守衛.apk` | 打多個版本時互相覆蓋 | 支援 `VARIANT`（預設 `v3.4`）與 `JDK_HOME` |
+
+</details>
 
 <details>
 <summary>v3.3 修掉的 5 項（點擊展開）</summary>

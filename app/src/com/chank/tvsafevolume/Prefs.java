@@ -19,6 +19,7 @@ public final class Prefs {
     private static final String K_FAIL = "failCount";
     private static final String K_INIT = "inited";
     private static final String K_LAST_OK = "lastOk";
+    private static final String K_LAST_CHECK = "lastCheck";
     private static final String K_PAUSE_CODE = "pauseErrCode";
     private static final String K_PAUSE_DETAIL = "pauseErrDetail";
     private static final String K_LAST_SCHEDULE = "lastSchedule";
@@ -130,8 +131,27 @@ public final class Prefs {
         }
     }
 
-    /** 暫停原因：錯誤碼（對應 Keeper.ERR_*） */
-    public static void setPauseReason(Context c, int code, String detail) {
+    /**
+     * v3.4：上次「真正檢查過」的時間。
+     * 與 lastOk 不同 —— 值本來就正確時唔會寫入，但一樣算檢查過。
+     * 這個時間會動，代表排程仍然有在跑；用戶一眼就知守護有冇斷。
+     */
+    public static long lastCheck(Context c) {
+        try {
+            return sp(c).getLong(K_LAST_CHECK, 0L);
+        } catch (Throwable t) {
+            return 0L;
+        }
+    }
+
+    public static void setLastCheck(Context c, long v) {
+        try {
+            sp(c).edit().putLong(K_LAST_CHECK, v).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 暫停原因：錯誤碼（對應 Keeper.ERR_*） */    public static void setPauseReason(Context c, int code, String detail) {
         try {
             sp(c).edit()
                     .putInt(K_PAUSE_CODE, code)

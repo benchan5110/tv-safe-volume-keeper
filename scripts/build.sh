@@ -13,6 +13,10 @@ PLATFORM="${PLATFORM:-android-34}"
 MIN_SDK="${MIN_SDK:-21}"
 KS_ALIAS="${KS_ALIAS:-tvkey}"
 KS_PASS="${KS_PASS:-tv123456}"
+VARIANT="${VARIANT:-v3.4}"
+JDK_BIN="${JDK_HOME:+$JDK_HOME/bin/}"
+JAVAC="${JDK_BIN}javac"
+KEYTOOL="${JDK_BIN}keytool"
 
 if [ -z "$SDK" ]; then
   echo "ERROR: set ANDROID_HOME (or ANDROID_SDK_ROOT) to your Android SDK path." >&2
@@ -42,7 +46,7 @@ mapfile -t FLATS < <(find "$OUT/flat" -name '*.flat')
 
 echo "== [3/6] javac =="
 mapfile -t SOURCES < <(find "$OUT/gen" "$APP_DIR/src" -name '*.java')
-javac -encoding UTF-8 -source 8 -target 8 \
+"$JAVAC" -encoding UTF-8 -source 8 -target 8 \
   -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
   -d "$OUT/classes" "${SOURCES[@]}" 2>&1 | grep -v -E "obsolete|deprecat|warning" || true
 [ -n "$(find "$OUT/classes" -name '*.class' -print -quit)" ] || { echo "ERROR: no classes compiled" >&2; exit 1; }
@@ -63,15 +67,16 @@ if [ -z "${KEYSTORE:-}" ]; then
   echo "   no KEYSTORE given, generating a throwaway one at $KEYSTORE"
 fi
 if [ ! -f "$KEYSTORE" ]; then
-  keytool -genkeypair -v -keystore "$KEYSTORE" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 \
+  "$KEYTOOL" -genkeypair -v -keystore "$KEYSTORE" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 \
     -validity 10950 -storepass "$KS_PASS" -keypass "$KS_PASS" \
     -dname "CN=TV Safe Volume, OU=Home, O=Home, L=HK, S=HK, C=HK"
 fi
 
+FINAL="$OUT/音量守衛-$VARIANT.apk"
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KS_ALIAS" \
   --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
-  --out "$OUT/音量守衛.apk" "$OUT/aligned.apk"
+  --out "$FINAL" "$OUT/aligned.apk"
 
 echo ""
-echo "OK -> $OUT/音量守衛.apk"
-ls -lh "$OUT/音量守衛.apk"
+echo "OK -> $FINAL"
+ls -lh "$FINAL"

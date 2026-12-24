@@ -30,6 +30,7 @@ public final class Guard {
             if (!Keeper.hasPermission(c)) {
                 return false;
             }
+            Prefs.setLastCheck(c, System.currentTimeMillis());
             if (Keeper.isApplied(c)) {
                 Prefs.resetFail(c);
                 Prefs.setLastOk(c, System.currentTimeMillis());

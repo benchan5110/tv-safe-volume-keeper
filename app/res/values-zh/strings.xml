@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">音量守衛</string>
     <string name="title">音量守衛</string>
-    <string name="version">v3.3</string>
+    <string name="version">v3.4</string>
     <string name="subtitle">維持 Android 安全音量三項設定，重啟或待機後自動補回。無背景服務、不定時輪詢。</string>
 
     <string name="perm_ok">權限：已取得 WRITE_SECURE_SETTINGS [OK]</string>
@@ -49,4 +49,10 @@
     <string name="hint_no_perm">在電腦上執行已複製的 adb 腳本一次，再回來按「重新檢查」。\n若方案 A（pm grant）被本機系統拒絕，請用方案 B（settings put）。</string>
     <string name="hint_paused">連續寫入失敗，已自動停手以免拖慢電視。\n原因：%1$s\n可按「立即套用」再試一次。</string>
     <string name="hint_normal">開機、App 更新後、每 6 小時自動檢查，僅當值被改走才補回。\n部分機型寫入後需重啟一次才真正停止音量提示。\n要移除：先按「停用並還原」，再解除安裝。</string>
-</resources>
+    <string name="last_check">上次檢查：%1$s</string>
+    <string name="diag_sched">排程：%1$s</string>
+    <string name="diag_job_wd">6 小時 job ✓ / 每日看門狗 ✓</string>
+    <string name="diag_job_only">6 小時 job ✓（看門狗已被清）</string>
+    <string name="diag_alarm">6 小時鬧鐘 ✓（本機無 JobScheduler）</string>
+    <string name="diag_wd_only">只剩每日看門狗，開 App 會重排</string>
+    <string name="diag_none">已無排程，開 App 會重排</string></resources>

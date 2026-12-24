@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 <#
-  音量守衛 v3.3 — 無 Gradle 直接出 APK
+  音量守衛 v3.4 — 無 Gradle 直接出 APK
   用法：
     .\scripts\build.ps1
     .\scripts\build.ps1 -Keystore "D:\path\debug.jks"
@@ -15,7 +15,8 @@ param(
     [string]$KsAlias = "tvkey",
     [string]$KsPass = "tv123456",
     [string]$OutDir = "",
-    [string]$Variant = "v3.3"
+    [string]$JdkHome = "C:\Users\chank\Doubao\chats\2026-12-21\new-chat-1\tools\jdk17",
+    [string]$Variant = "v3.4"
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,9 +36,9 @@ $D8        = Join-Path $BuildTools "d8.bat"
 $ZipAlign  = Join-Path $BuildTools "zipalign.exe"
 $ApkSigner = Join-Path $BuildTools "apksigner.bat"
 
-$JdkHome = "C:\Users\chank\Doubao\chats\2026-12-21\new-chat-1\tools\jdk17"
 $Javac    = Join-Path $JdkHome "bin\javac.exe"
 $Keytool  = Join-Path $JdkHome "bin\keytool.exe"
+if (-not (Test-Path $Javac)) { throw "Missing JDK: $Javac (use -JdkHome)" }
 $env:JAVA_HOME = $JdkHome
 
 # 若 keystore 就係放在 OutDir 內，先備份到 temp，否則下一步 Remove-Item 會連簽名金鑰一齊刪掉
