@@ -122,15 +122,24 @@ jobs:
           mkdir -p dist
           # tizen 用 keyring 加密 profile 內的密碼；security-profiles add 與 package
           # 必須在同一個已解鎖的 keyring session 內，否則會報 "Invaild password"。
+          # runner 上 keyring 偶爾起不來，所以最多重試 3 次（每次用 --replace 起新 daemon）。
           export CERT_PATH CERT_PASS PROFILE_NAME BUILD_DIR APP_DIR
-          dbus-run-session -- bash -c '
-            set -uo pipefail
-            eval "$(printf "%s" "$CERT_PASS" | gnome-keyring-daemon --unlock --components=secrets)"
-            tizen security-profiles add -n "$PROFILE_NAME" -a "$CERT_PATH" -p "$CERT_PASS" || exit 1
-            tizen security-profiles list
-            timeout 900 tizen package -t wgt -s "$PROFILE_NAME" -- "$BUILD_DIR"
-            echo "package exit: $?"
-          '
+          attempt=1
+          while [ "$attempt" -le 3 ]; do
+            echo "--- 簽名嘗試 $attempt ---"
+            ok=1
+            dbus-run-session -- bash -c '
+              set -uo pipefail
+              mkdir -p "$HOME/.local/share/keyrings"
+              eval "$(printf "%s" "$CERT_PASS" | gnome-keyring-daemon --replace --unlock --components=secrets 2>/dev/null)"
+              tizen security-profiles add -n "$PROFILE_NAME" -a "$CERT_PATH" -p "$CERT_PASS" || exit 11
+              timeout 900 tizen package -t wgt -s "$PROFILE_NAME" -- "$BUILD_DIR" || exit 12
+            ' || ok=0
+            if [ "$ok" -eq 1 ]; then break; fi
+            echo "::warning::第 $attempt 次簽名失敗，等 5 秒重試"
+            attempt=$((attempt + 1))
+            sleep 5
+          done
 
           # tizen 把 .wgt 放進 .buildResult，檔名取自 config.xml 的 <name>（"Volume Guard"）
           # 注意：runner 的外層 shell 帶 -e，glob 不匹配會直接中止，所以用 for 逐個判斷
