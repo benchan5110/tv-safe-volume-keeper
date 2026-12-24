@@ -4,11 +4,14 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
@@ -57,6 +60,9 @@ public class MainActivity extends Activity {
     /** v3.5：只有「本機未實作」時才顯示，讓用戶可以選擇照樣強制寫入 */
     private Button forceBtn;
     private LinearLayout forceRow;
+    /** v3.6：Google TV 專項開關 */
+    private Button battBtn;
+    private Button appInfoBtn;
 
     private volatile boolean busy = false;
     private boolean compact = false;
@@ -89,6 +95,10 @@ public class MainActivity extends Activity {
         boolean unsupported;
         boolean forced;
         int cap;
+        /** v3.6：Google TV 上「守護會唔會靜靜死」的三項健康指標 */
+        boolean battExempt;
+        int bucket;
+        int autoRevoke;
         String vEnabled = "";
         String vState = "";
         String vCsd = "";
@@ -248,6 +258,33 @@ public class MainActivity extends Activity {
         row2.addView(scriptBtn, lpWeight());
         root.addView(row2, lpMatchWrap());
 
+        // v3.6：Google TV 專項 —— 兩個都只係「帶你去系統開關」，唔會偷偷改設定
+        battBtn = makeButton(getString(R.string.btn_battery), R.drawable.btn_neutral);
+        battBtn.setId(View.generateViewId());
+        battBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                requestBatteryExempt();
+            }
+        });
+
+        appInfoBtn = makeButton(getString(R.string.btn_appinfo), R.drawable.btn_neutral);
+        appInfoBtn.setId(View.generateViewId());
+        appInfoBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openAppSettings();
+            }
+        });
+
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        row3.setPadding(0, dp(sz(10, 7)), 0, 0);
+        row3.addView(battBtn, lpWeight());
+        row3.addView(space(dp(12)));
+        row3.addView(appInfoBtn, lpWeight());
+        root.addView(row3, lpMatchWrap());
+
         // v3.5：只在「本機未實作安全音量」時出現，避免正常用戶誤按
         forceBtn = makeButton(getString(R.string.btn_force), R.drawable.btn_neutral);
         forceBtn.setId(View.generateViewId());
@@ -257,13 +294,13 @@ public class MainActivity extends Activity {
                 doApply(true);
             }
         });
-        LinearLayout row3 = new LinearLayout(this);
-        row3.setOrientation(LinearLayout.HORIZONTAL);
-        row3.setPadding(0, dp(sz(10, 7)), 0, 0);
-        row3.addView(forceBtn, lpWeight());
-        row3.setVisibility(View.GONE);
-        root.addView(row3, lpMatchWrap());
-        forceRow = row3;
+        LinearLayout forceRowView = new LinearLayout(this);
+        forceRowView.setOrientation(LinearLayout.HORIZONTAL);
+        forceRowView.setPadding(0, dp(sz(10, 7)), 0, 0);
+        forceRowView.addView(forceBtn, lpWeight());
+        forceRowView.setVisibility(View.GONE);
+        root.addView(forceRowView, lpMatchWrap());
+        forceRow = forceRowView;
 
         linkFocus();
 
@@ -295,9 +332,17 @@ public class MainActivity extends Activity {
         recheckBtn.setNextFocusUpId(applyBtn.getId());
         scriptBtn.setNextFocusUpId(stopBtn.getId());
 
+        // v3.6：第三行（背景 / 應用程式設定）
+        if (battBtn != null && appInfoBtn != null) {
+            recheckBtn.setNextFocusDownId(battBtn.getId());
+            scriptBtn.setNextFocusDownId(appInfoBtn.getId());
+            battBtn.setNextFocusUpId(recheckBtn.getId());
+            appInfoBtn.setNextFocusUpId(scriptBtn.getId());
+        }
+
         if (forceBtn != null) {
             // 只在可見時才有意義；GONE 的 View 會被焦點搜尋跳過，唔會卡住
-            forceBtn.setNextFocusUpId(recheckBtn.getId());
+            forceBtn.setNextFocusUpId(battBtn != null ? battBtn.getId() : recheckBtn.getId());
         }
     }
 
@@ -388,7 +433,8 @@ public class MainActivity extends Activity {
     }
 
     private void setButtonsEnabled(boolean on) {
-        Button[] all = new Button[]{applyBtn, stopBtn, recheckBtn, scriptBtn, forceBtn};
+        Button[] all = new Button[]{applyBtn, stopBtn, recheckBtn, scriptBtn, forceBtn,
+                battBtn, appInfoBtn};
         for (Button b : all) {
             if (b != null) {
                 b.setEnabled(on);
@@ -417,6 +463,50 @@ public class MainActivity extends Activity {
             return getString(R.string.err_unsupported);
         }
         return getString(R.string.err_unknown);
+    }
+
+    /**
+     * v3.6：請求豁免電池優化（免 adb）。
+     *
+     * Google TV 長期待機，未豁免的 App 會被 App Standby 降級，6 小時 job 可能被拖到
+     * 一日起只跑一次甚至唔跑。先試專用對話框（多數 Google TV 有），
+     * 唔支援就退到「電池優化」清單頁，由用戶自己揀。
+     */
+    private void requestBatteryExempt() {
+        if (Health.batteryExempt(this)) {
+            toast(getString(R.string.toast_batt_ok));
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
+            try {
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+                return;
+            } catch (Throwable ignored) {
+            }
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        openAppSettings();
+    }
+
+    /** v3.6：帶用戶去本 App 的系統詳情頁（關「如果未使用則暫停應用程式活動」） */
+    private void openAppSettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            i.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (Throwable t2) {
+                toast(getString(R.string.toast_no_settings));
+            }
+        }
     }
 
     private String brand() {
@@ -497,6 +587,11 @@ public class MainActivity extends Activity {
                 s.unsupported = false;
             }
 
+            // v3.6：Google TV 三項「守護會唔會靜靜死」指標
+            s.battExempt = Health.batteryExempt(c);
+            s.bucket = Health.standbyBucket(c);
+            s.autoRevoke = Health.autoRevokeExempt(c);
+
             // 國內 ROM 的清理 / 省電會 cancel 掉 job，被 cancel 之後唔會自己返嚟
             if (s.enabled && !s.paused && s.perm) {
                 // v3.3：已啟用但值被 ROM 改走時，舊版要等 6 小時 job 或用戶按「立即套用」。
@@ -519,6 +614,11 @@ public class MainActivity extends Activity {
                     s.vEnabled = Keeper.get(c, Keeper.K_ENABLED);
                     s.vState = Keeper.get(c, Keeper.K_STATE);
                     s.vCsd = Keeper.get(c, Keeper.K_CSD);
+                    // v3.6 修正：run() 期間可能剛剛判定「未實作」並清 enabled，
+                    // 舊版唔重讀，畫面會顯示「守護中，設定待補回」直到下次刷新
+                    s.cap = Keeper.probe(c);
+                    s.unsupported = Prefs.isUnsupported(c);
+                    s.forced = Prefs.isForced(c);
                 }
                 try {
                     Scheduler.ensure(c);
@@ -572,6 +672,21 @@ public class MainActivity extends Activity {
         // v3.5：一眼看出本機到底有冇呢個功能，唔需要用戶自己用 adb 查
         v.append("\n").append(getString(R.string.diag_cap, capText(s.cap)));
 
+        // v3.6：Google TV 上「守護斷唔斷」其實由呢兩項決定，比排程本身更關鍵
+        if (Build.VERSION.SDK_INT >= 23) {
+            v.append("\n").append(getString(R.string.diag_bg, s.battExempt
+                    ? getString(R.string.bg_exempt)
+                    : getString(R.string.bg_bucket,
+                    getString(Health.bucketNameRes(s.bucket)))));
+        }
+        if (s.autoRevoke == 1) {
+            v.append("\n").append(getString(R.string.diag_revoke,
+                    getString(R.string.revoke_ok)));
+        } else if (s.autoRevoke == 0) {
+            v.append("\n").append(getString(R.string.diag_revoke,
+                    getString(R.string.revoke_warn)));
+        }
+
         if (s.lastOk > 0) {
             v.append("\n").append(getString(R.string.last_ok, fmt(s.lastOk)));
         }
@@ -611,6 +726,13 @@ public class MainActivity extends Activity {
                 hint.append(getString(R.string.soft_state, s.softDetail)).append("\n");
             } else if (s.softCode == Keeper.SOFT_CSD) {
                 hint.append(getString(R.string.soft_csd)).append("\n");
+            }
+            // v3.6：Google TV 專項提示 —— 呢兩個係「守護靜靜死」的真正原因
+            if (!s.battExempt && Build.VERSION.SDK_INT >= 23) {
+                hint.append(getString(R.string.hint_bg)).append("\n");
+            }
+            if (Health.isRestricted(s.bucket)) {
+                hint.append(getString(R.string.hint_restricted)).append("\n");
             }
             hint.append(getString(R.string.hint_normal));
         }

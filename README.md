@@ -83,6 +83,27 @@ Android 的「安全音量」（把最大音量夾在 60%、每次開機彈一�
 adb shell settings get global safe_media_volume_enabled   # null = 未實作
 ```
 
+### Google TV 專項（v3.6）
+
+電視同手機最大分別：**它一日有十幾小時在待機，而 Google TV 會主動限制少用的 sideload App**。
+所以「排程存在」不等於「排程會跑」。App 內「背景：」與「自動移除權限：」兩行就是量這三件事：
+
+| 指標 | 取法 | 對守護的影響 |
+|---|---|---|
+| 電池優化 / App Standby | `PowerManager.isIgnoringBatteryOptimizations` + `UsageStatsManager.getAppStandbyBucket` | 未豁免時 6 小時檢查會被丟進 maintenance window，可能一日只跑一次 |
+| 待機群組 | 同上（exempt / active / working set / frequent / rare / **restricted**） | `restricted` = job 幾乎不跑，等於守護已死 |
+| 自動移除未使用權限 | AppOps `android:auto_revoke_permissions_if_unused` | 閒置數月後連 `WRITE_SECURE_SETTINGS` 一併撤銷，連 watchdog 都救不回（App 已不允許運行） |
+
+兩個按鈕都只是「帶你去開關」，不會偷偷改系統：
+
+- **允許背景運行** → `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（多數 Google TV 有這個對話框，**免 adb**），
+  不支援時退回「電池優化」清單頁。
+- **應用程式設定** → 本 App 的系統詳情頁，關掉「如果未使用則暫停應用程式活動」／「移除權限」。
+  注意部分 Google TV 把這選項收在「應用程式 → 特殊應用程式存取權」。
+
+> 為此 manifest 增加 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 權限。上 Google Play 會被政策擋，
+> 本 App 是 sideload 工具，不受此限。
+
 ## 安裝
 
 1. 下載 Releases 內的 APK，傳到電視安裝（普通 APK）。
@@ -184,6 +205,7 @@ ANDROID_HOME=/path/to/sdk JDK_HOME=/path/to/jdk17 bash scripts/build.sh
 
 | 版本 | 重點 |
 |---|---|
+| v3.6 | Google TV 專項：量度並顯示電池優化／App Standby 群組／「自動移除未使用權限」，兩個一鍵按鈕帶你去開關（免 adb）；順手修 v3.5 判定「未實作」後畫面仍顯示「待補回」的時序問題 |
 | v3.5 | 修正**假成功**：寫入前先探測本機有無實作安全音量，沒有就標示「未實作」、停止一切寫入與排程（不再叫醒 1 GB RAM 的電視），另加「強制套用」出口與能力診斷行 |
 | v3.4 | 補強最弱的一環 —— 排程可靠性：新增 **每日看門狗**（job 被 ROM 清掉後，最壞 24 小時內自癒）、`ensure()` 會補掛被清掉的看門狗、UI 新增「排程存活」與「上次檢查」診斷行；`build.ps1` 補上 README 一直寫住但唔存在的 `-JdkHome`，`build.sh` 支援 `VARIANT` / `JDK_HOME` |
 | v3.3 | 修 5 項狀態一致性問題：還原對「key 本來不存在」誤報失敗、還原只驗證一鍵、「失敗計數＋暫停」非原子寫入、UI 與背景 job 的寫入交錯、開 App 見到「待補回」卻不會即場補；「立即套用」失敗時不再丟失已自動暫停狀態 |
@@ -194,6 +216,28 @@ ANDROID_HOME=/path/to/sdk JDK_HOME=/path/to/jdk17 bash scripts/build.sh
 | v2.1 | 修自動暫停狀態睇唔到原因、重裝後守護靜默失效、主執行緒寫設定、JobScheduler fallback、DPAD 焦點 |
 | v2.0 | 修 `putString("999999.0")` 造成的 `NumberFormatException` 崩潰循環、15 分鐘無限重寫、開機廣播 ANR |
 | v1.0 | 初版 |
+
+<details>
+<summary>v3.6 修的是「在電視上靜靜死掉」（點擊展開）</summary>
+
+問題不在程式碼錯，而在**電視的使用模式與手機完全不同**：一日十幾小時待機、記憶體少、
+系統會主動收拾「不常用的 sideload App」。於是三件事會令守護無聲無息停擺，
+而 App 之前完全冇量度，用戶只見「守護中」卻其實早就斷了。
+
+| 死法 | 原因 | v3.6 的處理 |
+|---|---|---|
+| job 被丟進 maintenance window | 未豁免電池優化，Doze／App Standby 把 6 小時 job 壓到一日一次甚至不跑 | 顯示「背景：未豁免（standby: rare）」，一鍵「允許背景運行」（免 adb） |
+| 被降到 RESTRICTED | 系統判定極少使用，job 幾乎不執行 | 顯示 RESTRICTED 並明確提示「守護幾乎跑不動」＋去應用程式設定 |
+| 閒置數月被撤銷權限 | 「如果未使用則暫停應用程式活動」／自動移除權限，連 `pm grant` 的都收走 | 顯示「自動移除權限：未豁免」，帶去系統詳情頁關掉 |
+
+技術取法：`PowerManager.isIgnoringBatteryOptimizations()`、
+`UsageStatsManager.getAppStandbyBucket()`、AppOps `android:auto_revoke_permissions_if_unused`。
+全部是本機唯讀查詢，不上傳、不改設定；只有你按下按鈕才會開系統頁。
+
+另外修好一個 v3.5 遺留的時序問題：`Guard.run()` 判定「未實作」後會清 `enabled`，
+但畫面用的快照是判定前讀的，於是會短暫顯示「守護中，設定待補回」，要再刷新一次才正確。
+
+</details>
 
 <details>
 <summary>v3.5 修的是「假成功」（點擊展開）</summary>

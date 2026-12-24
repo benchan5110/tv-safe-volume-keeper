@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">音量守卫</string>
     <string name="title">音量守卫</string>
-    <string name="version">v3.5</string>
+    <string name="version">v3.6</string>
     <string name="subtitle">维持安卓安全音量三项设置，重启或待机后自动补回。无后台服务、不定时轮询。</string>
 
     <string name="perm_ok">权限：已获得 WRITE_SECURE_SETTINGS [OK]</string>
@@ -67,4 +67,26 @@
     <string name="cap_partial">半实现（缺核心键）</string>
     <string name="cap_absent">本机未实现</string>
     <string name="cap_unknown">未知</string>
+
+    <!-- v3.6：Google TV 专项 —— 守护会不会悄悄死掉 -->
+    <string name="diag_bg">后台：%1$s</string>
+    <string name="bg_exempt">已豁免电池优化 ✓</string>
+    <string name="bg_bucket">未豁免（App Standby：%1$s）</string>
+    <string name="diag_revoke">自动移除权限：%1$s</string>
+    <string name="revoke_ok">已豁免 ✓</string>
+    <string name="revoke_warn">未豁免，闲置数月会撤销授权</string>
+    <string name="bucket_exempt">已豁免</string>
+    <string name="bucket_active">使用中</string>
+    <string name="bucket_working">常用</string>
+    <string name="bucket_frequent">经常</string>
+    <string name="bucket_rare">少用</string>
+    <string name="bucket_restricted">受限</string>
+    <string name="bucket_never">从未使用</string>
+    <string name="bucket_unknown">未知</string>
+    <string name="btn_battery">允许后台运行</string>
+    <string name="btn_appinfo">应用设置</string>
+    <string name="toast_batt_ok">已豁免电池优化</string>
+    <string name="toast_no_settings">本机没有对应的设置页</string>
+    <string name="hint_bg">未豁免电池优化：电视长期待机时，6 小时检查可能被延后甚至跳过。按「允许后台运行」即可（免 adb）。</string>
+    <string name="hint_restricted">本应用已被列入「受限」待机群组，守护几乎跑不动。请到「应用设置」关闭「如果未使用则暂停应用活动」，再允许后台运行。</string>
 </resources>

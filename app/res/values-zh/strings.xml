@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">音量守衛</string>
     <string name="title">音量守衛</string>
-    <string name="version">v3.5</string>
+    <string name="version">v3.6</string>
     <string name="subtitle">維持 Android 安全音量三項設定，重啟或待機後自動補回。無背景服務、不定時輪詢。</string>
 
     <string name="perm_ok">權限：已取得 WRITE_SECURE_SETTINGS [OK]</string>
@@ -67,4 +67,26 @@
     <string name="cap_partial">半實作（缺核心鍵）</string>
     <string name="cap_absent">本機未實作</string>
     <string name="cap_unknown">未知</string>
+
+    <!-- v3.6：Google TV 專項 —— 守護會唔會靜靜死 -->
+    <string name="diag_bg">背景：%1$s</string>
+    <string name="bg_exempt">已豁免電池優化 ✓</string>
+    <string name="bg_bucket">未豁免（App Standby：%1$s）</string>
+    <string name="diag_revoke">自動移除權限：%1$s</string>
+    <string name="revoke_ok">已豁免 ✓</string>
+    <string name="revoke_warn">未豁免，閒置數月會撤銷授權</string>
+    <string name="bucket_exempt">已豁免</string>
+    <string name="bucket_active">使用中</string>
+    <string name="bucket_working">常用</string>
+    <string name="bucket_frequent">經常</string>
+    <string name="bucket_rare">少用</string>
+    <string name="bucket_restricted">受限</string>
+    <string name="bucket_never">從未使用</string>
+    <string name="bucket_unknown">未知</string>
+    <string name="btn_battery">允許背景運行</string>
+    <string name="btn_appinfo">應用程式設定</string>
+    <string name="toast_batt_ok">已豁免電池優化</string>
+    <string name="toast_no_settings">本機沒有對應的設定頁</string>
+    <string name="hint_bg">未豁免電池優化：電視長期待機時，6 小時檢查可能被延後甚至跳過。按「允許背景運行」即可（免 adb）。</string>
+    <string name="hint_restricted">本 App 已被列入「受限」待機群組，守護幾乎跑不動。請到「應用程式設定」關閉「如果未使用則暫停應用程式活動」，再允許背景運行。</string>
 </resources>

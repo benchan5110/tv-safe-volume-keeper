@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Volume Guard</string>
     <string name="title">Volume Guard</string>
-    <string name="version">v3.5</string>
+    <string name="version">v3.6</string>
     <string name="subtitle">Keeps the three Android safe-volume settings and restores them after reboot. No background service, no polling.</string>
 
     <string name="perm_ok">Permission: WRITE_SECURE_SETTINGS granted [OK]</string>
@@ -67,4 +67,26 @@
     <string name="cap_partial">partial - core key missing</string>
     <string name="cap_absent">not implemented on this TV</string>
     <string name="cap_unknown">unknown</string>
+
+    <!-- v3.6：Google TV 專項 —— 守護會不會靜靜死掉 -->
+    <string name="diag_bg">Background: %1$s</string>
+    <string name="bg_exempt">battery optimisations ignored [OK]</string>
+    <string name="bg_bucket">not exempt (standby: %1$s)</string>
+    <string name="diag_revoke">Auto-revoke permissions: %1$s</string>
+    <string name="revoke_ok">exempt [OK]</string>
+    <string name="revoke_warn">not exempt - idle months may drop the grant</string>
+    <string name="bucket_exempt">exempt</string>
+    <string name="bucket_active">active</string>
+    <string name="bucket_working">working set</string>
+    <string name="bucket_frequent">frequent</string>
+    <string name="bucket_rare">rare</string>
+    <string name="bucket_restricted">RESTRICTED</string>
+    <string name="bucket_never">never used</string>
+    <string name="bucket_unknown">unknown</string>
+    <string name="btn_battery">Allow background</string>
+    <string name="btn_appinfo">App settings</string>
+    <string name="toast_batt_ok">Already exempt from battery optimisation</string>
+    <string name="toast_no_settings">This TV has no such settings page</string>
+    <string name="hint_bg">Not exempt from battery optimisation: a TV sleeps most of the day, so the 6h check can be deferred or skipped. Press Allow background (no adb needed).</string>
+    <string name="hint_restricted">This app sits in the RESTRICTED standby bucket, so the guard can barely run. Open App settings, turn off Pause app activity if unused, then allow background.</string>
 </resources>
