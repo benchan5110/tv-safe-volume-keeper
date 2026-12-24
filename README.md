@@ -113,6 +113,25 @@ cd platforms/webos-ssap && npm install && node guard.js --host 192.168.1.50 --ca
 
 完整說明、限制與簽名步驟：[`platforms/PORTING.md`](platforms/PORTING.md)。
 
+### CI：自動打包 Tizen `.wgt`
+
+`.github/workflows/tizen-wgt.yml` 會在 GitHub Actions 上靜默安裝 Tizen Studio CLI
+（`web-cli_Tizen_Studio_5.5_ubuntu-64.bin`）、簽名、打包並上傳 artifact：
+
+- 觸發：手動 `workflow_dispatch`、推送 `tizen-v*` tag、或改動 `platforms/tizen/**`；
+- 簽名：有 Secrets 就用你的三星作者證書，沒有就即棄自簽（只適合開發模式電視／模擬器）；
+- 產物：Artifact `VolumeGuard-wgt`；打 tag 時自動附到 Release。
+
+要接上自己的證書，在倉庫 Secrets 加兩個：
+
+| Secret | 內容 |
+|---|---|
+| `TIZEN_AUTHOR_P12_BASE64` | 作者證書 `author.p12` 的 base64（`base64 -w0 author.p12`） |
+| `TIZEN_AUTHOR_P12_PASSWORD` | 該 p12 的密碼 |
+
+> webOS 與 HarmonyOS NEXT 不做 CI：前者要 LG 簽名 profile，後者要華為 AGC 證書 + DevEco，
+> 在公開 runner 上無法可靠完成，維持本機打包。
+
 ## 編譯
 
 不需要 Gradle，只要有 JDK 17 + Android SDK（build-tools 34.0.0、platform android-34）：
