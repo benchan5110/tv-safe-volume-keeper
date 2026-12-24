@@ -101,6 +101,15 @@ jobs:
           echo "CERT_PATH=$CERT" >> "$GITHUB_ENV"
           ls -l "$CERT"
 
+          # 快取命中時安裝器不會重建 tizen-studio-data，這裡補齊 profile 目錄與 profiles.xml
+          DATA="${TIZEN_HOME}-data"
+          mkdir -p "$DATA/profile"
+          if [ ! -f "$DATA/profile/profiles.xml" ]; then
+            printf '<?xml version="1.0" encoding="UTF-8"?>\n<profiles version="3.0"/>\n' \
+              > "$DATA/profile/profiles.xml"
+          fi
+          tizen cli-config "profiles.path=$DATA/profile/profiles.xml"
+
       - name: Build web app
         run: |
           set -euo pipefail
