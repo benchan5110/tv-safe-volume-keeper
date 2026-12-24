@@ -1,0 +1,19 @@
+# build output
+out/
+build/
+*.apk
+
+# keystores — never commit
+*.jks
+*.keystore
+release.jks
+
+# IDE
+.idea/
+*.iml
+.gradle/
+local.properties
+
+# OS
+.DS_Store
+Thumbs.db
